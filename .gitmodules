@@ -9,3 +9,6 @@
 [submodule "sw/libhero/vendor/o1heap"]
 	path = sw/libhero/vendor/o1heap
 	url = https://github.com/pavel-kirienko/o1heap
+[submodule "apps/omp/OpenBLAS"]
+	path = apps/omp/OpenBLAS
+	url = git@iis-git.ee.ethz.ch:hero/OpenBLAS.git
