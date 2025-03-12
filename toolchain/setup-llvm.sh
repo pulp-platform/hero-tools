@@ -27,14 +27,14 @@ fi
 
 # If CC and CXX are unset, set them to default values.
 if [ -z "$CC" ]; then
-  if [-f /etc/iis.version]; then
+  if [ -f /etc/iis.version ]; then
     export CC=/usr/pack/gcc-9.2.0-af/linux-x64/bin/gcc
   else
     export CC=`which gcc`
   fi
 fi
 if [ -z "$CXX" ]; then
-  if [-f /etc/iis.version]; then
+  if [ -f /etc/iis.version ]; then
     export CXX=/usr/pack/gcc-9.2.0-af/linux-x64/bin/g++
   else
     export CXX=`which g++`
