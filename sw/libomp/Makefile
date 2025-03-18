@@ -22,14 +22,21 @@ CXX     := $(CROSS_COMPILE)g++
 AR      := $(CROSS_COMPILE)ar
 OBJDUMP := $(CROSS_COMPILE)objdump
 
+HERO_LIBHERO_DIR := $(realpath ../../sw/libhero)
+HERO_HOST ?=
+
+ifeq ($(HERO_HOST), sg2042)
+# If this machine is also RISC-V, we don't need to re-build the LLVM libraries for RISC-V
+LLVM_DIR := $(HERO_ROOT)/output/tc-llvm/llvm_build
+LIBOMPTARGET_LLVM_INCLUDE_DIRS := $(LLVM_DIR)/include/llvm
+else
 LLVM_DIR := $(realpath ../libllvm)
 LIBOMPTARGET_LLVM_INCLUDE_DIRS := $(realpath ../libllvm/include/llvm)
-HERO_LIBHERO_DIR := $(realpath ../../sw/libhero)
-HOST ?=
+endif
 
 LLVM_COMPILE_FLAGS_sg2042:= \
        -DLIBOMPTARGET_DEP_LIBFFI_LIBRARIES='/usr/lib64/' \
-       -DLIBOMPTARGET_DEP_LIBFFI_INCLUDE_DIRS='/usr/inlude'
+       -DLIBOMPTARGET_DEP_LIBFFI_INCLUDE_DIRS='/usr/include'
 
 LLVM_COMPILE_FLAGS_cva6:= \
        -DLIBOMPTARGET_DEP_LIBFFI_LIBRARIES='$(RISCV)/riscv64-buildroot-linux-gnu/sysroot/usr/lib/' \
@@ -46,8 +53,6 @@ LLVM_COMPILE_FLAGS= \
 	-DLLVM_TARGETS_TO_BUILD=RISCV \
 	-DLLVM_ENABLE_ASSERTIONS=OFF \
 	-DLLVM_INCLUDE_TESTS=OFF \
-	-DLIBOMPTARGET_DEP_LIBFFI_LIBRARIES='$(RISCV)/riscv64-buildroot-linux-gnu/sysroot/usr/lib/' \
-	-DLIBOMPTARGET_DEP_LIBFFI_INCLUDE_DIRS='$(RISCV)/riscv64-buildroot-linux-gnu/sysroot/usr/include/' \
 	-DLIBOMPTARGET_BUILD_CUDA_PLUGIN=0 \
 	-DLIBOMPTARGET_HERO_BUILD=ON \
 	-DLIBOMPTARGET_HERO_DEV_TYPE='$(HERO_DEVICE)' \

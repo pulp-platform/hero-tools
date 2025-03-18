@@ -79,13 +79,13 @@ LDFLAGS  += -lhero_carfield_spatz_cluster
 
 else ifeq ($(1),carfield_safety_island)
 # ABI MARCH
-CFLAGS   += --hero1-sysroot=$(HERO_INSTALL)/rv32ima-ilp32/riscv32-unknown-elf
-CFLAGS   += -hero1-march=rv32ima
-LDFLAGS  += -hero1-L$(HERO_INSTALL)/lib/clang/15.0.0/rv32ima-ilp32/lib/
-LDFLAGS  += -hero1-lclang_rt.builtins-riscv32
+CFLAGS   += --hero$(NUM_DEVICES)-sysroot=$(HERO_INSTALL)/rv32ima-ilp32/riscv32-unknown-elf
+CFLAGS   += -hero$(NUM_DEVICES)-march=rv32ima
+LDFLAGS  += -hero$(NUM_DEVICES)-L$(HERO_INSTALL)/lib/clang/15.0.0/rv32ima-ilp32/lib/
+LDFLAGS  += -hero$(NUM_DEVICES)-lclang_rt.builtins-riscv32
 # Runtime
-LDFLAGS  += -hero1-T$(CARFIELD_ROOT)/safety_island/sw/tests/runtime_omp/link.ld
-LDFLAGS  += -hero1-L$(CARFIELD_ROOT)/safety_island/sw/tests/runtime_omp/build/
+LDFLAGS  += -hero$(NUM_DEVICES)-T$(CARFIELD_ROOT)/safety_island/sw/tests/runtime_omp/link.ld
+LDFLAGS  += -hero$(NUM_DEVICES)-L$(CARFIELD_ROOT)/safety_island/sw/tests/runtime_omp/build/
 LDFLAGS  += -hero$(NUM_DEVICES)-lomptarget_runtime
 # Host flags
 LDFLAGS  += -lhero_carfield_safety_island

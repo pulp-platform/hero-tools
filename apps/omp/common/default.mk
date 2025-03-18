@@ -5,10 +5,20 @@
 # Cyril Koenig <cykoenig@iis.ee.ethz.ch>
 
 # Buildroot contains the GCC toolchain
-BR_OUTPUT_DIR ?= $(realpath $(HERO_ROOT)/cva6-sdk/buildroot/output/)
+ifeq ($(CROSS_COMPILE),)
+RV64_SYSROOT   = /
+# Todo fix this below
+RISCV          =
+LDFLAGS       += -L/usr/lib/gcc/riscv64-redhat-linux/13
+LDFLAGS       += -nostartfiles
+LDFLAGS       += $(foreach crt,crtbegin.o crti.o crtend.o crtn.o,/usr/lib/gcc/riscv64-redhat-linux/13/$(crt))
+LDFLAGS       += /usr/lib64/crt1.o
+
+else
+BR_OUTPUT_DIR ?= $(realpath $(CVA6_SDK)/buildroot/output/)
 RISCV          = $(BR_OUTPUT_DIR)/host
 RV64_SYSROOT   = $(RISCV)/riscv64-buildroot-linux-gnu/sysroot
-
+endif
 # Makefile hacks
 comma:= ,
 empty:=
@@ -22,6 +32,7 @@ COB  := $(HERO_INSTALL)/bin/clang-offload-bundler
 DIS  := $(HERO_INSTALL)/bin/llvm-dis
 HOP  := $(HERO_INSTALL)/bin/hc-omp-pass
 GCC  := $(HERO_INSTALL)/bin/$(TARGET_HOST)-gcc
+LD   := $(if $(CROSS_COMPILE),$(RISCV)/bin/riscv64-buildroot-linux-gnu-ld,$(shell which ld))
 HOST_OBJDUMP := $(RISCV)/bin/riscv64-buildroot-linux-gnu-objdump
 DEV_OBJDUMP  := $(HERO_INSTALL)/bin/llvm-objdump
 
@@ -49,7 +60,7 @@ BUILDDIR := build
 CFLAGS   += -MT $@ -MMD -MP -MF $(DEPDIR)/$*.d
 
 # Link flags
-LDFLAGS  += --ld-path=$(RISCV)/bin/riscv64-buildroot-linux-gnu-ld 
+LDFLAGS  += --ld-path=$(LD)
 # Path to the OpenMP target RTL
 LDFLAGS  += -L$(HERO_ROOT)/sw/libomp/lib
 

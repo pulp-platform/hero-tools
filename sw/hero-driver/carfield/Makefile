@@ -4,16 +4,12 @@
 
 HERO_ROOT = $(realpath ../../..)
 
-# Platform BUILDROOT : cross compile driver for the FPGA
+# Platform BUILDROOT : cross compile driver for CVA6
 #          NATIVE    : compile driver for this machine
-PLATFORM ?= BUILDROOT
+PLATFORM ?= $(if $(CROSS_COMPILE),BUILDROOT,NATIVE)
 
 KERNEL_DIR_NATIVE := /lib/modules/$(shell uname -r)/build
 KERNEL_DIR_BUILDROOT := $(BR_LINUX_DIR)
-
-BR_OUTPUT_DIR ?= $(HERO_ROOT)/cva6-sdk/buildroot/output/
-CROSS_COMPILE_NATIVE ?=
-CROSS_COMPILE_BUILDROOT ?= $(BR_OUTPUT_DIR)/host/bin/riscv64-buildroot-linux-gnu-
 
 # Linux compilation arguments
 obj-m := carfield.o
@@ -26,7 +22,7 @@ all: modules
 build: modules
 
 modules:
-	$(MAKE) ARCH=$(ARCH) CROSS_COMPILE=$(CROSS_COMPILE_$(PLATFORM)) -C $(KERNEL_DIR_$(PLATFORM)) M=$(shell pwd) ARCH=riscv modules
+	$(MAKE) ARCH=$(ARCH) CROSS_COMPILE=$(CROSS_COMPILE) -C $(KERNEL_DIR_$(PLATFORM)) M=$(shell pwd) ARCH=riscv modules
 
 dis: modules
 	$(CROSS_COMPILE_$(PLATFORM))objdump -DS carfield.ko > carfield.disasm

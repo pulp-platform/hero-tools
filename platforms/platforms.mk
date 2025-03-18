@@ -121,7 +121,7 @@ $(HERO_CARFIELD_SPATZ_ROOT)/Bender.yml $(HERO_CARFIELD_SAFETY_ROOT)/Bender.yml $
 # Build bistream and boot fpga per island
 define hero_platforms_carfield =
 $(HERO_CARFIELD_$(1)_BIT): | $(HERO_CARFIELD_$(1)_ROOT)/Bender.yml
-	riscv -riscv64-gcc-12.2.0 make -C $(HERO_CARFIELD_ROOT) car-xil-all $(HERO_ARTIFACTS_VARS_$(2)-bit)
+	make -C $(HERO_CARFIELD_ROOT) car-xil-all $(HERO_ARTIFACTS_VARS_$(2)-bit)
 
 hero-carfield-$(2)-bit-all: $(HERO_CARFIELD_$(1)_BIT)
 

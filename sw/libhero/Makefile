@@ -67,8 +67,9 @@ $(INSTALL_DIR):
 	mkdir -p $@
 
 check_platform:
-	@if [ -z "$(CFLAGS_$(HERO_HOST))" ]; then echo "Incorrect HERO_HOST selected"; exit 1; fi
-	@if [ -z "$(CFLAGS_$(HERO_DEVICE))" ]; then echo "Incorrect HERO_DEVICE selected"; exit 1; fi
+	@if [[ -z "$(subst ",\",$(CFLAGS_$(HERO_HOST)))" ]]; then echo "Incorrect HERO_HOST selected"; exit 1; fi
+	@if [[ -z "$(subst ",\",$(CFLAGS_$(HERO_DEVICE)))" ]]; then echo "Incorrect HERO_DEVICE selected"; exit 1; fi
+	
 
 .PHONY: clean check_platform
 

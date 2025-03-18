@@ -9,7 +9,11 @@ export CVA6_SDK=$HERO_ROOT/cva6-sdk
 export HERO_INSTALL=$HERO_ROOT/install
 export RISCV=$CVA6_SDK/buildroot/output/host/
 export RV64_SYSROOT=$RISCV/riscv64-buildroot-linux-gnu/sysroot
-export CROSS_COMPILE=$RISCV/bin/riscv64-buildroot-linux-gnu-
+
+# If we are running on a RISC-V machine, we don't need to cross compile
+if ! uname -a | grep -q 'riscv64' ; then
+	export CROSS_COMPILE=$RISCV/bin/riscv64-buildroot-linux-gnu-
+fi
 
 # Parse the device Linux path from buildroot
 if [ -d $CVA6_SDK/buildroot/output/build ]; then
