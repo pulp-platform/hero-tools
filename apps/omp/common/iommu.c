@@ -19,7 +19,8 @@
 #include "iommu.h"
 
 uint64_t iommu_devmap() {
-
+    uint64_t iommu_base_virt = NULL;
+#ifndef __HERO_HOST_SG2042
     int fd = open("/dev/mem", O_RDWR | O_SYNC);
     if (fd == -1){
         printf("can not access /dev/mem\n" );
@@ -27,27 +28,31 @@ uint64_t iommu_devmap() {
     }
 
     uint8_t *mmap_iommu = (uint8_t*) mmap(NULL, 0x1000, PROT_READ | PROT_WRITE, MAP_SHARED, fd, IOMMU_BASE);
-    uint64_t iommu_base_virt = (uint64_t) mmap_iommu;
+    iommu_base_virt = (uint64_t) mmap_iommu;
 
     close(fd);
-
+#endif
     return iommu_base_virt;
 }
 
 void iommu_enable(uint64_t iommu_base_virt) {
+#ifndef __HERO_HOST_SG2042
     uint64_t *ddtp_ptr = (uint64_t *) (iommu_base_virt + 0x10);
     uint64_t ddtp = *ddtp_ptr;
     *ddtp_ptr = (ddtp & 0xFFFFFFFFFFFFFFF0) | 0x4;
+#endif
 }
 
 void iommu_disable(uint64_t iommu_base_virt) {
+#ifndef __HERO_HOST_SG2042
     uint64_t *ddtp_ptr = (uint64_t *) (iommu_base_virt + 0x10);
     uint64_t ddtp = *ddtp_ptr;
     *ddtp_ptr = (ddtp & 0xFFFFFFFFFFFFFFF0) | 0x1;
+#endif
 }
 
 void iommu_reset_counters(uint64_t iommu_base_virt) {
-
+#ifndef __HERO_HOST_SG2042
     // Reset idx register to 0
     *((uint32_t *)(iommu_base_virt + IOMMU_INDX_OFFSET)) = 0;
 
@@ -66,11 +71,11 @@ void iommu_reset_counters(uint64_t iommu_base_virt) {
     // Set events appropriately (EVT_0 == s1_ptw, EVT_1 == tlb_miss)
     *((uint32_t *)(iommu_base_virt + IOMMU_EVNT_OFFSET_L + 0 * 8)) = 0x7;
     *((uint32_t *)(iommu_base_virt + IOMMU_EVNT_OFFSET_L + 1 * 8)) = 0x4;
-
+#endif
 }
 
 void iommu_print_stats(uint64_t iommu_base_virt) {
-
+#ifndef __HERO_HOST_SG2042
     uint32_t tlb_misses = *((uint32_t *) (iommu_base_virt + IOMMU_CNTR_OFFSET_L + 1 * 8));
     printf("n_tlb_misses   : %u\n", tlb_misses);
 
@@ -96,5 +101,5 @@ void iommu_print_stats(uint64_t iommu_base_virt) {
         ptw_cycles_prev = ptw_cycles;
     }
     printf("\n");
-
+#endif
 }

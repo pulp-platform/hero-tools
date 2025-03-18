@@ -49,8 +49,10 @@ COB_TARGETS = $(subst $(space),$(comma),host-$(TARGET_HOST) $(foreach target,$(T
 
 # Toolchain(s) selection
 CFLAGS       += --gcc-toolchain=$(RISCV) --sysroot=$(RV64_SYSROOT)
-CFLAGS       += -target $(TARGET_HOST)
+CFLAGS       += -target $(TARGET_HOST) -D__HERO_HOST_$(shell echo $(HERO_HOST) | tr  '[:lower:]' '[:upper:]')
 CFLAGS_OMP   := -fopenmp=libomp -fopenmp-targets=$(subst $(space),$(comma),$(foreach target,$(TARGET_DEVS),$(target)))
+# Remove certain warnings
+CFLAGS       += -Wno-unused-command-line-argument
 # Include files used by the OpenMP target RTL
 CFLAGS   += -I$(HERO_ROOT)/sw/libhero/include
 CFLAGS   += -I$(HERO_ROOT)/apps/omp/common
