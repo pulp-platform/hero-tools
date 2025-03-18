@@ -26,15 +26,17 @@ git submodule foreach "git clean -fdx"
 
 ### Building the GCC toolchain (riscv64-linux-gcc)
 
+> __Note:__ If you don't plan to use CVA6, but only a PCIe device (i.e with the sg2042 host), this step is optional as you already have a Linux distribution and native GCC RISC-V compiler.
+
 You will first need to build the RISCV64 Linux GCC compiler. This GCC compiler is used to compile the kernel and
 Linux modules. It will also provide a RISCV64 standard library to be used later by the LLVM toolchain when compiler
-Linux userspace applications.
+Linux userspace applications
 
 ```bash
 make hero-tc-gcc
 ```
 
-__Note:__ this command will just enter the CVA6-sdk which contains the configuration files to build the toolchain with Buildroot. It is equivalent to do:
+> __Note:__ this command will just enter the CVA6-sdk which contains the configuration files to build the toolchain with Buildroot. It is equivalent to do:
 ```bash
 make -C cva6-sdk all
 ```
@@ -64,15 +66,16 @@ We will also build a C newlib for all the supported architecture (this will take
 make hero-tc-llvm
 ```
 
-You should now have the LLVM toolchain installed in `install`
+You should now have the LLVM toolchain and multiple newlibs installed in `install`
 
 ```bash
 $ ls install 
 bin  include  lib  libexec  rv32imafd-ilp32d  rv32imafdvzfh-ilp32d  rv32ima-ilp32  rv64g-lp64d  share
 ```
 
-
 ## Building the Linux image
+
+> __Note:__ If you don't plan to use CVA6, but only a PCIe device (i.e with the sg2042 host), this step is optional as you already have a Linux distribution and native GCC RISC-V compiler.
 
 You will now build the Linux image with the CVA6-SDK.
 
@@ -86,11 +89,10 @@ This will create multiple files in `cva6-sdk/install64` including:
 - uImage: A Linux image ready to be read by u-boot (from a flash/file server)
 - vmlinux: An intermediate result of the uImage, this can be used to obtain debug symbols
 
-
-
-## Buiding the host software
+## Buiding the host runtime libraries
 
 From now, you will need to select a platform to continue with, the platform is decided by the following variables:
+
 - HERO_HOST can be
   - cva6
   - sg2042
@@ -107,62 +109,67 @@ The kernel modules are located in `sw/hero-driver`. The modules are shared for a
 To build a kernel module do:
 
 ```bash
-# Make sure that you have BR_LINUX_DIR set, otherwise re-source setenv.sh
+# Always make sure that you have sourced the setenv.sh
 source scripts/setenv.sh
-echo $BR_LINUX_DIR
+echo $HERO_ROOT
 
-# Go the the module's source and compile it
-cd sw/hero-driver/carfield
-make
+# Go the the module's source and compile it, for instance, for Carfield:
+make -C sw/hero-driver/carfield
 
-# Now you can copy your module into your Linux image rootfs
-cp *.ko $HERO_ROOT/cva6-sdk/rootfs/root/
-
+# Now, if you are cross-compiling a Linux image you can copy your module into your Linux image rootfs
+cp sw/hero-driver/carfield/*.ko $HERO_ROOT/cva6-sdk/rootfs/root/
+# Then make sure to rebuild the Linux image
+make -C $HERO_ROOT/cva6-sdk clean images
+# Your new image is in cva6-sdk/install64/uImage
 ```
 
-__Note:__ Everytime your change the rootfs, you must update the Linux image like so:
+__Note:__ Everytime your change the rootfs, you must update the Linux image like above.
+
+### (Re-)building the LLVM libraries for RISC-V
+
+> __Note:__ You don't need to do this if the machine on which you are compiling is also RISC-V based (i.e sg2042).
+
+Later on, we will build the OpenMP Hero runtime library for RISC-V. This step will have as dependency some LLVM libraries, thus we need to recompile these LLVM libraries for RISC-V.
 
 ```bash
-cd $HERO_ROOT/cva6-sdk
-make clean images
-# Your new image is in install64/uImage
+make -C $HERO_ROOT/sw/libllvm all
 ```
-
 
 ### Building the runtimes for the host
 
 Now that you have the kernel module, you will need to build the host libraries that allow offloading.
 - libhero: It bridges between the hardware drivers and the OpenMP runtime. You can find its code in `sw/libhero`,
 - libomp: The OpenMP runtime. It is built in `sw/libomp` but its sources are in `toolchain/llvm-project/openmp`
-- libllvm: Auxiliaries libraries needed by the OpenMP runtime. It is built in `sw/libllvm`. You can find its code in `toolchain/llvm-project/llvm`
+- libllvm: Auxiliaries libraries needed by the OpenMP runtime. You have built this in previous step in `sw/libllvm`. You can find its code in `toolchain/llvm-project/llvm`
 
 All these libraries are compiled for the host (RV64) using the GCC compiler you previously built.
 
 You can compile all at once:
 
 ```bash
-make HERO_HOST=[host] HERO_DEVICE=[device] hero-sw-all
+# Compile first the libhero (change HERO_HOST and HERO_DEVICE accordingly to your platform)
+make -C $HERO_ROOT/sw/libhero HERO_HOST=sg2042 HERO_DEVICE=carfield_snitch_cluster clean all 2>&1 | tee out.log
+# Then, compile the libllvm
+make -C $HERO_ROOT/sw/libomp HERO_HOST=sg2042 HERO_DEVICE=carfield_snitch_cluster clean all 2>&1 | tee out.log
 ```
 
-Similarly, you can deploy the libraries to the `rootfs`:
+Similarly, you can deploy the libraries to the `rootfs` if you are cross-compiling a Linux image:
 
 ```bash
-make HERO_HOST=[host] HERO_DEVICE=[device] hero-sw-all hero-sw-deploy
+mkdir -p $(HERO_CVA6_SDK_DIR)/rootfs/usr/lib
+cp $(HERO_SW_DIR)/libomp/lib/*.so $(HERO_CVA6_SDK_DIR)/rootfs/usr/lib
+cp $(HERO_SW_DIR)/libhero/lib/*.so $(HERO_CVA6_SDK_DIR)/rootfs/usr/lib
 # Now you need to rebuild your Linux image
 ```
 
-## Buiding the device software
+## Buiding the device runtime library
 
 The device software does not reside in this repository but directly with the hardware.
 To build the device library, this repo will the hardware repos based on `platforms/platforms.mk`.
 
-For instance, you can build the device software for Carfield Snitch using
-
-```bash
-make hero-carfield-snitch-sw-all
-```
-
 Go to [Targets](platforms/index.md) for more informations.
+
+Once you built the device runtime, you can come back here and build an example application.
 
 ## Building the application
 
@@ -177,7 +184,31 @@ Since now, you have built:
 You can go and build an example application in `apps`.
 
 ```bash
-cd apps/omp/basic/offload_benchmark
+cd apps/omp/basic/axpy
 # Attention to add the "all"
-make HERO_HOST=cva6 HERO_DEVICE=carfield_snitch_cluster all
+make HERO_HOST=sg2042 HERO_DEVICE=carfield_snitch_cluster all
+# Turn on debugging
+export LIBHERO_LOG=10
+export LIBOMPTARGET_DEBUG=10
+./axpy_carfield_snitch_cluster.elf
+```
+## Executing the application
+
+### On Milk-V
+
+If you are running on your local machine, you can execute directly your heterogeneous application as below:
+
+```bash
+# Again, make sure that you have source setenv.sh
+source scripts/setenv.sh
+# Add libhero and libomp to your LD_LIBRARY_PATH
+export LD_LIBRARY_PATH=$HERO_ROOT/sw/libhero/lib:$HERO_ROOT/sw/libomp/lib:${LD_LIBRARY_PATH}
+# Compile your app (attention to add the "all")
+cd apps/omp/basic/axpy
+make HERO_HOST=sg2042 HERO_DEVICE=carfield_snitch_cluster all
+# Turn on debugging
+export LIBHERO_LOG=10
+export LIBOMPTARGET_DEBUG=10
+# Execute!
+./axpy_carfield_snitch_cluster.elf
 ```
