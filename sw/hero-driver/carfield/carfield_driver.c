@@ -195,8 +195,7 @@ int card_platform_driver_probe(struct platform_device *pdev) {
     probe_node(pdev, dev_data, &dev_data->gpio_mem, "gpio");
 
     // Request gpio irqs
-    // TODO: Do not do that if running on PCIe host
- #if HERO_PLATFORM == NATIVE
+ #ifdef HERO_PLATFORM_BUILDROOT
     for (i = 0; i < CARFIELD_GPIO_N_IRQS; i++) {
         irq = of_irq_get(of_get_child_by_name(pdev->dev.of_node, "gpio"), i);
         if (irq < 0)
