@@ -8,7 +8,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-#include "utils.h"
+//#include "utils.h"
 
 #define ALIGN_UP(X, Y) X
 
@@ -67,11 +67,11 @@ int main(int argc, char *argv[])
         printf("\n");
     }
 
-    // #pragma omp target device(1)
-    //     asm volatile ("nop");
-    init_omp_target();
+    //#pragma omp target device(1)
+    //    asm volatile ("nop");
+    //init_omp_target();
 
-    //cblas_ddot(m, A_ptr, 1, B_ptr, 1);
+    cblas_ddot(m, A_ptr, 1, B_ptr, 1);
 
     cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasNoTrans, m, n, p, alpha, A_ptr, m, B_ptr, n, beta, C_ptr, m);
     
