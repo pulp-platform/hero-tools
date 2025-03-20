@@ -116,7 +116,7 @@ $(HERO_CARFIELD_ROOT)/Bender.yml:
 
 # Fetch Carfield's islands
 $(HERO_CARFIELD_SPATZ_ROOT)/Bender.yml $(HERO_CARFIELD_SAFETY_ROOT)/Bender.yml $(HERO_CARFIELD_SNITCH_ROOT)/Bender.yml: $(HERO_CARFIELD_ROOT)/Bender.yml
-	riscv -riscv64-gcc-12.2.0 make -C $(HERO_PLATFORMS_DIR)/carfield car-init-all
+	make -C $(HERO_PLATFORMS_DIR)/carfield car-init-all
 
 # Build bistream and boot fpga per island
 define hero_platforms_carfield =

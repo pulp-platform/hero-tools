@@ -33,7 +33,7 @@ DIS  := $(HERO_INSTALL)/bin/llvm-dis
 HOP  := $(HERO_INSTALL)/bin/hc-omp-pass
 GCC  := $(HERO_INSTALL)/bin/$(TARGET_HOST)-gcc
 LD   := $(if $(CROSS_COMPILE),$(RISCV)/bin/riscv64-buildroot-linux-gnu-ld,$(shell which ld))
-HOST_OBJDUMP := $(CROSS_COMPILE)objdump
+HOST_OBJDUMP := $(if $(CROSS_COMPILE),$(RISCV)/bin/riscv64-buildroot-linux-gnu-objdump,$(shell which objdump))
 DEV_OBJDUMP  := $(HERO_INSTALL)/bin/llvm-objdump
 
 # Device flags definitions
