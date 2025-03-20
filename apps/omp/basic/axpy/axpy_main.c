@@ -45,7 +45,7 @@ int main(int argc, char *argv[])
     // sprintf buffer
     char toprint[128];
 
-    int n       = 16;
+    int n       = 64*8;
     float alpha = 1.0f;
     int noise   = 0;
 
@@ -92,6 +92,10 @@ int main(int argc, char *argv[])
         hero_add_timestamp("enter_alloc_data", __func__, 0);
         x_dev_virt   = hero_dev_l3_malloc(NULL, n * sizeof(float),   &x_dev_io);
         y_dev_virt   = hero_dev_l3_malloc(NULL, n * sizeof(float),   &y_dev_io);
+        // In case we are on PCIe, make sure these addresses are relative to the device bus
+        // and do not contain the PCIe offset
+        x_dev_io = x_dev_io & 0xffffffff;
+        y_dev_io = y_dev_io & 0xffffffff;
     } else {
         x_dev_virt = x_host;
         y_dev_virt = y_host;
@@ -110,8 +114,8 @@ int main(int argc, char *argv[])
     }
 
     // Bypass LLC
-    x_dev_io += 0x200000000;
-    y_dev_io += 0x200000000;
+    // x_dev_io += 0x200000000;
+    // y_dev_io += 0x200000000;
 
     asm volatile("fence");
     llc_flush(llc_ptr);

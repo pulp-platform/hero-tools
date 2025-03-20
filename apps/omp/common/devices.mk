@@ -15,8 +15,8 @@ $(eval NUM_DEVICES=$(shell echo $$(($(NUM_DEVICES)+1))))
 CFLAGS   += -hero$(NUM_DEVICES)-D__HERO_$(NUM_DEVICES) -hero$(NUM_DEVICES)-D__HERO_DEV
 CFLAGS   += -hero$(NUM_DEVICES)-D__HERO_$(shell echo $(1) | tr  '[:lower:]' '[:upper:]')
 CFLAGS   += -D__HERO_$(shell echo $(1) | tr  '[:lower:]' '[:upper:]')
+CFLAGS   += -D__HERO -D__HERO_HOST_$(shell echo $(HERO_HOST) | tr  '[:lower:]' '[:upper:]')
 # Common device linker args
-LDFLAGS  += -hero$(NUM_DEVICES)-I../common
 LDFLAGS  += --hero$(NUM_DEVICES)-ld-path=$(HERO_INSTALL)/bin/ld.lld
 # Host linker args
 LDFLAGS  +=  -L$(HERO_ROOT)/sw/libhero/lib

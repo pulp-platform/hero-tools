@@ -11,8 +11,8 @@ RV64_SYSROOT   = /
 RISCV          =
 LDFLAGS       += -L/usr/lib/gcc/riscv64-redhat-linux/13
 LDFLAGS       += -nostartfiles
-LDFLAGS       += $(foreach crt,crtbegin.o crti.o crtend.o crtn.o,/usr/lib/gcc/riscv64-redhat-linux/13/$(crt))
-LDFLAGS       += /usr/lib64/crt1.o
+CRTS          += $(foreach crt,crtbegin.o crti.o crtend.o crtn.o,/usr/lib/gcc/riscv64-redhat-linux/13/$(crt))
+CRTS          += /usr/lib64/crt1.o
 
 else
 BR_OUTPUT_DIR ?= $(realpath $(CVA6_SDK)/buildroot/output/)
@@ -33,7 +33,7 @@ DIS  := $(HERO_INSTALL)/bin/llvm-dis
 HOP  := $(HERO_INSTALL)/bin/hc-omp-pass
 GCC  := $(HERO_INSTALL)/bin/$(TARGET_HOST)-gcc
 LD   := $(if $(CROSS_COMPILE),$(RISCV)/bin/riscv64-buildroot-linux-gnu-ld,$(shell which ld))
-HOST_OBJDUMP := $(RISCV)/bin/riscv64-buildroot-linux-gnu-objdump
+HOST_OBJDUMP := $(CROSS_COMPILE)objdump
 DEV_OBJDUMP  := $(HERO_INSTALL)/bin/llvm-objdump
 
 # Device flags definitions
@@ -49,7 +49,7 @@ COB_TARGETS = $(subst $(space),$(comma),host-$(TARGET_HOST) $(foreach target,$(T
 
 # Toolchain(s) selection
 CFLAGS       += --gcc-toolchain=$(RISCV) --sysroot=$(RV64_SYSROOT)
-CFLAGS       += -target $(TARGET_HOST) -D__HERO_HOST_$(shell echo $(HERO_HOST) | tr  '[:lower:]' '[:upper:]')
+CFLAGS       += -target $(TARGET_HOST)
 CFLAGS_OMP   := -fopenmp=libomp -fopenmp-targets=$(subst $(space),$(comma),$(foreach target,$(TARGET_DEVS),$(target)))
 # Remove certain warnings
 CFLAGS       += -Wno-unused-command-line-argument
@@ -59,7 +59,7 @@ CFLAGS   += -I$(HERO_ROOT)/apps/omp/common
 # Dependancy managements
 DEPDIR   := build
 BUILDDIR := build
-CFLAGS   += -MT $@ -MMD -MP -MF $(DEPDIR)/$*.d
+DEPFLAGS += -MT $@ -MMD -MP -MF $(DEPDIR)/$*.d
 
 # Link flags
 LDFLAGS  += --ld-path=$(LD)
@@ -77,7 +77,7 @@ COBJS_UNBUNDLED = $(foreach dev,host $(RENAMED_DEVICES),$(patsubst %-out.ll, %-$
 COBJS_HOST = $(addprefix $(BUILDDIR)/,$(patsubst %.c, %.o, $(CSRCS_HOST)))
 
 # Targets
-all: check_device $(DEPS) $(EXE) $(EXE).dis $(EXE).dev.dis
+compile_exe: check_device $(DEPS) $(EXE) $(EXE).dev.dis $(EXE).dis
 
 # Compile C source
 $(BUILDDIR)/%.o: $(SRCDIR)/%.c $(DEPDIR)/%.d
@@ -131,7 +131,7 @@ $(foreach host-obj, $(patsubst %-out.ll, %-host.ll, $(COBJS_BUNDLED)), $(eval $(
 # Link the final application
 $(EXE): $(COBJS_BUNDLED) $(COBJS_HOST)
 	@echo "CCLD   <= $<"
-	$(CC) $(CFLAGS) $(CFLAGS_OMP) $(COBJS_BUNDLED) $(COBJS_HOST) $(LDFLAGS) -o $@
+	$(CC) $(CFLAGS) $(COBJS_BUNDLED) $(COBJS_HOST) $(CRTS) $(LDFLAGS) -o $@
 	echo "done"
 
 # Objdump
@@ -163,10 +163,6 @@ clean:
 	-rm -vf __hmpp* $(EXE) *~ *.bc *.dis *.elf *.i *.lh *.lk *.ll *.o *.s *.slm a.out* *.dump *.bin
 	-rm -rvf $(DEPDIR)
 	-rm -vf *-host-llvm *-host-gnu
-
-.PHONY: install
-install: $(EXE)
-	cp $? $(HERO_ROOT)/board/common/overlay/root
 
 ifndef HERO_ROOT
 $(error HERO_INSTALL is not set)

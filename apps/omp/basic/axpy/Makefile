@@ -15,3 +15,5 @@ CFLAGS   += -O3 -g
 # CFLAGS   += -v -debug -save-temps=obj
 
 -include ../../common/default.mk
+
+all: compile_exe

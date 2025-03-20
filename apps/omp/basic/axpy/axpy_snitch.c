@@ -59,7 +59,7 @@ void dev_axpy(uint64_t x_phys, uint64_t y_phys, float alpha, uint32_t n) {
 
     if (!x_phys || !y_phys || !n || n % (8*BUF_SIZE) != 0) {
         if(core_idx == 0)
-            printf("Error!\n\r");
+            printf("%x Error! %llx %llx %x %x\n\r", x_phys, y_phys, n, n % (8*BUF_SIZE));
         return;
     }
 
