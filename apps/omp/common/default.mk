@@ -131,7 +131,7 @@ $(foreach host-obj, $(patsubst %-out.ll, %-host.ll, $(COBJS_BUNDLED)), $(eval $(
 # Link the final application
 $(EXE): $(COBJS_BUNDLED) $(COBJS_HOST)
 	@echo "CCLD   <= $<"
-	$(CC) $(CFLAGS) $(COBJS_BUNDLED) $(COBJS_HOST) $(CRTS) $(LDFLAGS) -o $@
+	$(CC) $(CFLAGS) $(CFLAGS_OMP) $(COBJS_BUNDLED) $(COBJS_HOST) $(CRTS) $(LDFLAGS) -o $@
 	echo "done"
 
 # Objdump
