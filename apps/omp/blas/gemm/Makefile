@@ -9,11 +9,11 @@ DEVICES ?= snitch_cluster
 SRCDIR          = $(realpath $(HERO_ROOT)/apps/omp)
 
 CSRCS_HOST      = blas/gemm/main.c
-CSRCS           = 
+CSRCS           = common/utils.c
 
 CFLAGS   += -O3 -g
 CFLAGS   += -I$(HERO_ROOT)/apps/omp/OpenBLAS
-LDFLAGS  += -L$(HERO_ROOT)/apps/omp/OpenBLAS -lopenblas_riscv64_generic-r0.3.27.dev
+LDFLAGS  += -L$(HERO_ROOT)/apps/omp/OpenBLAS -Wl,-rpath,$(HERO_ROOT)/apps/omp/OpenBLAS -lopenblas_riscv64_generic-r0.3.27.dev -g
 CFLAGS   += -v -debug -save-temps=obj
 
 -include ../../common/default.mk
