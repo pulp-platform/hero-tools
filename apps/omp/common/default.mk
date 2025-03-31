@@ -139,14 +139,14 @@ $(EXE).dis: $(EXE)
 	@echo "OBJDUMP <= $<"
 	@$(HOST_OBJDUMP) -d $^ > $@
 
-$(EXE).dev.dis: $(EXE)
+%.dev.dis: %
 	echo "OBJDUMP (device) <= $<"
-	device_addr=$$(llvm-readelf $(EXE) -Ws | grep '.omp_offloading.device_image\b' | awk '{print $$2}') \
-	device_size=$$(llvm-readelf $(EXE) -Ws | grep '.omp_offloading.device_image\b' | awk '{print $$3}') \
-	rodata_addr=$$(llvm-readelf $(EXE) -WS | grep '.rodata\b' | awk '{print $$4}') \
-	rodata_off=$$(llvm-readelf $(EXE) -WS | grep '.rodata\b' | awk '{print $$5}') && \
+	device_addr=$$(llvm-readelf $(*)  -Ws | grep '.omp_offloading.device_image\b' | awk '{print $$2}') \
+	device_size=$$(llvm-readelf $(*) -Ws | grep '.omp_offloading.device_image\b' | awk '{print $$3}') \
+	rodata_addr=$$(llvm-readelf $(*) -WS | grep '.rodata\b' | awk '{print $$4}') \
+	rodata_off=$$(llvm-readelf $(*) -WS | grep '.rodata\b' | awk '{print $$5}') && \
 	device_addr=$$((16#$$device_addr - 16#$$rodata_addr + 16#$$rodata_off)) && \
-	dd if=$(EXE) skip=$$device_addr bs=1 of=device.bin count=$$device_size && \
+	dd if=$(*) skip=$$device_addr bs=1 of=device.bin count=$$device_size && \
 	$(DEV_OBJDUMP) -S device.bin > $@
 
 # Dep

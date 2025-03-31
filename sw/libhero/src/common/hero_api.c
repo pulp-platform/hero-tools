@@ -29,6 +29,9 @@ int hero_num_dma_cycles;
 uint32_t hero_dma_cycles[MAX_TIMESTAMPS];
 int hero_marker_fd;
 
+int hero_num_perf_cycles_dev = 0;
+struct PerfCyclesDev hero_perf_cycles_dev[MAX_TIMESTAMPS];
+
 static void sub_timespec(struct timespec t1, struct timespec t2, struct timespec *td) {
     td->tv_nsec = t2.tv_nsec - t1.tv_nsec;
     td->tv_sec = t2.tv_sec - t1.tv_sec;
@@ -77,6 +80,13 @@ void hero_print_timestamp() {
         printf("%s %s %d.%.9ld %ld.%.9ld\n", hero_timestamps[i].str_info, hero_timestamps[i].str_func, hero_timestamps[i].timespec.tv_sec, hero_timestamps[i].timespec.tv_nsec, diff.tv_sec, diff.tv_nsec);
     }
 #endif
+}
+
+void hero_print_perf_device_cycles(){
+    printf("perf cycles device: tot dma issue compute\n");
+    for(int i = 0; i < hero_num_perf_cycles_dev; i++) {
+        printf("%u %u %u %u\n", hero_perf_cycles_dev[i].tot, hero_perf_cycles_dev[i].dma, hero_perf_cycles_dev[i].issue, hero_perf_cycles_dev[i].compute);
+    }
 }
 
 //////////////////////////////

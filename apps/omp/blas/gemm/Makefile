@@ -9,7 +9,7 @@ DEVICES ?= snitch_cluster
 SRCDIR          = $(realpath $(HERO_ROOT)/apps/omp)
 
 CSRCS_HOST      = blas/gemm/main.c
-CSRCS           = common/utils.c
+CSRCS           =
 
 CFLAGS   += -O3 -g
 CFLAGS   += -I$(HERO_ROOT)/apps/omp/OpenBLAS

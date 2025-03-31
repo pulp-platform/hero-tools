@@ -11,12 +11,14 @@
 
 #include "utils.h"
 
+#include <libhero/hero_api.h>
+
 #define ALIGN_UP(X, Y) X
 
 int main(int argc, char *argv[])
 {
     // A is m x k, B is k x n, C is m x n
-    blasint m = 16, k = 16, n = 16; // k is the inner dimension
+    blasint m = 32, k = 32, n = 32; // k is the inner dimension
     double *A_ptr, *B_ptr, *C_ptr;
     double *A_test, *B_test, *C_test, *out_test;
     double alpha = 1., beta = 0.;
@@ -56,33 +58,35 @@ int main(int argc, char *argv[])
     printf("main.c: B: %llx\n", (unsigned long long)B_ptr);
     printf("main.c: C: %llx\n", (unsigned long long)C_ptr);
 
-    for (int i = 0; i < m; ++i){ 
-        printf("main.c: A[%d]: ", i);
-            for (int j = 0; j < k; ++j)
-                printf("%f, ", A_ptr[i*k+j]);
-        printf("\n");
-    }
+    // for (int i = 0; i < m; ++i){ 
+    //     printf("main.c: A[%d]: ", i);
+    //         for (int j = 0; j < k; ++j)
+    //             printf("%f, ", A_ptr[i*k+j]);
+    //     printf("\n");
+    // }
 
-    for (int i = 0; i < k; ++i){ 
-        printf("main.c: B[%d]: ", i);
-            for (int j = 0; j < n; ++j)
-                printf("%f, ", B_ptr[i*n+j]);
-        printf("\n");
-    }
+    // for (int i = 0; i < k; ++i){ 
+    //     printf("main.c: B[%d]: ", i);
+    //         for (int j = 0; j < n; ++j)
+    //             printf("%f, ", B_ptr[i*n+j]);
+    //     printf("\n");
+    // }
 
-    //#pragma omp target device(1)
-    //    asm volatile ("nop");
-    init_omp_target();
-    // cblas_ddot(m, A_ptr, 1, B_ptr, 1);
+    // init_omp_target();
+    cblas_ddot(m, A_ptr, 1, B_ptr, 1);
+
+    hero_add_timestamp("enter_cblas_dgemm", __func__, 0);
+
+
     cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasNoTrans, m, n, k, alpha, A_ptr, k, B_ptr, n, beta, C_ptr, n);
-    // printf("%f\n\r", C_ptr[0]);
+
+    hero_add_timestamp("exit_cblas_dgemm", __func__, 0);
 
     for (int i = 0; i < m; ++i) {
         for (int j = 0; j < n; ++j) {
             double res = 0;
             for (int l = 0; l < k; ++l) {
                 res += A_test[i * k + l] * B_test[l * n + j];
-                // res += A_test[i * n + j] * B_test[k * n + j];
             }
             res *= alpha;
             res += beta * C_test[i * n + j];
@@ -98,12 +102,25 @@ int main(int argc, char *argv[])
         if (out_test[i] != C_ptr[i]){
             printf("nope %i (%f != %f)\n", i, out_test[i], C_ptr[i]);
             error = true;
-            // break;
+            break;
         }
     }
     if(!error){
         printf("Result correct!\n");
     }
+
+    // Print all the recorded timestamps
+    hero_print_timestamp();
+
+    // Print the device cycles per region
+    for (int i = 0; i < hero_num_device_cycles; i++)
+        printf("%u - ", hero_device_cycles[i]);
+    printf("\n");
+
+    // for (int i = 0; i < hero_num_perf_cycles_dev; i++)
+    //     printf("(tot: %u dma: %u issue: %u compute: %u) - ", hero_perf_cycles_dev[i].tot, hero_perf_cycles_dev[i].dma, hero_perf_cycles_dev[i].issue, hero_perf_cycles_dev[i].compute);
+    // printf("\n");
+    hero_print_perf_device_cycles();
 
     free(A_ptr);
     free(B_ptr);
@@ -112,8 +129,6 @@ int main(int argc, char *argv[])
     free(B_test);
     free(C_test);
     free(out_test);
-
-    //cblas_sdot(m, A_ptr, 1, B_ptr, 1);
 
     return 0;
 }
