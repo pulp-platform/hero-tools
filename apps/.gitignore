@@ -11,3 +11,4 @@ a.out*
 *.elf
 *.bin
 out.txt
+**/__pycache__/**

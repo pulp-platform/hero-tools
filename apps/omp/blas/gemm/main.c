@@ -78,7 +78,8 @@ int main(int argc, char *argv[])
     hero_add_timestamp("enter_cblas_dgemm", __func__, 0);
 
 
-    cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasNoTrans, m, n, k, alpha, A_ptr, k, B_ptr, n, beta, C_ptr, n);
+    cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, m, n, k, alpha, A_ptr, k, B_ptr, n, beta, C_ptr, n);
+    // cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasNoTrans, m, n, k, alpha, A_ptr, k, B_ptr, k, beta, C_ptr, n);
 
     hero_add_timestamp("exit_cblas_dgemm", __func__, 0);
 

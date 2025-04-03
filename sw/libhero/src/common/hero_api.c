@@ -89,6 +89,14 @@ void hero_print_perf_device_cycles(){
     }
 }
 
+int get_hero_num_perf_cycles_dev() {
+    return hero_num_perf_cycles_dev;
+}
+
+struct PerfCyclesDev* get_hero_perf_cycles_dev() {
+    return hero_perf_cycles_dev;
+}
+
 //////////////////////////////
 ///// MEMORY MANAGEMENT //////
 //////////////////////////////
