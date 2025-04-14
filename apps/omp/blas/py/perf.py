@@ -39,10 +39,15 @@ def get_perf_cycles_dev() -> List[PerfCyclesDev]:
     return perf_cycles_dev_arr
 
 
-def print_perf_cycles_dev():
+def print_perf_cycles_dev(native=False):
     """
     Print the performance cycles for the device.
+    If native = True it calls a print functionfrom hero. Else it retrieves them over the getter and prints them using python.
     """
+    if native:
+        blaslib.hero_print_perf_device_cycles()
+        return
+
     # Get the performance cycles
     perf_cycles_dev_arr = get_perf_cycles_dev()
 
