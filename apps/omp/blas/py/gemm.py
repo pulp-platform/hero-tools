@@ -6,6 +6,7 @@ import numpy as np
 import perf
 
 np.random.seed(0)
+rng = np.random.default_rng(0)
 LOG_PATH = "/scratch/msc25f15/measurements/"
 
 class GemmResult:
@@ -40,8 +41,8 @@ def hero_init():
     # Initialize hero
     print("Initializing hero")
     os.environ["OPENBLAS_USE_HERO"] = "1"
-    a = np.random.Generator.random(16, dtype=np.float64)
-    b = np.random.Generator.random(16, dtype=np.float64)
+    a = rng.random(16, dtype=np.float64)
+    b = rng.random(16, dtype=np.float64)
     test = np.dot(a,b)
     print("Done")
 
@@ -68,8 +69,8 @@ def get_gemm_func(trans_a:bool, trans_b:bool) -> callable:
 def gemm(m:int, n:int, k:int, trans_a:bool=False, trans_b:bool=False):
     print(f"gemm-{m}-{n}-{k}-ta:{trans_a}-tb:{trans_b}")
 
-    a = np.random.Generator.random((k,m), dtype=np.float64) if trans_a else np.random.Generator.random((m,k), dtype=np.float64)
-    b = np.random.Generator.random((n,k), dtype=np.float64) if trans_b else np.random.Generator.random((k,n), dtype=np.float64)
+    a = rng.random((k,m), dtype=np.float64) if trans_a else rng.random((m,k), dtype=np.float64)
+    b = rng.random((n,k), dtype=np.float64) if trans_b else rng.random((k,n), dtype=np.float64)
 
     gemm = get_gemm_func(trans_a, trans_b)
 
@@ -77,15 +78,15 @@ def gemm(m:int, n:int, k:int, trans_a:bool=False, trans_b:bool=False):
     os.environ["OPENBLAS_USE_HERO"] = "1"
     t_start = time.time()
     c_dev = gemm(a,b)
-    device_time = t_start - time.time()
+    device_time = time.time()- t_start
 
     # Run the gemm on the host
     os.environ["OPENBLAS_USE_HERO"] = ""
     t_start = time.time()
     c_host = gemm(a,b)
-    host_time = t_start - time.time()
+    host_time = time.time() - t_start 
 
-    err = np.allclose(c_dev, c_host, rtol=1e-05, atol=1e-08, equal_nan=False)
+    err = not np.allclose(c_dev, c_host, rtol=1e-05, atol=1e-08, equal_nan=False)
 
     gemm_result = GemmResult(a, b, c_dev, c_host, host_time, device_time, err)
     gemm_result.print_success()
@@ -112,7 +113,7 @@ def main():
     gemm(8, 8, 8, False, False) # Warmup gemm. The host is significantly slower on first run (factor ~2x)
     error = 0
     # for m_ in [4, 8, 16, 32, 64, 128, 256, 512, 1024]:
-    for m_ in [256]:
+    for m_ in [64]:
         m = m_
         n = m_
         k = m_

@@ -80,15 +80,15 @@ def gemm(m:int, n:int, k:int, trans_a:bool=False, trans_b:bool=False):
     os.environ["OPENBLAS_USE_HERO"] = "1"
     t_start = time.time()
     c_dev = gemm(a,b)
-    device_time = t_start - time.time()
+    device_time = time.time()- t_start
 
     # Run the gemm on the host
     os.environ["OPENBLAS_USE_HERO"] = ""
     t_start = time.time()
     c_host = gemm(a,b)
-    host_time = t_start - time.time()
+    host_time = time.time()- t_start
 
-    err = torch.allclose(c_dev, c_host, rtol=1e-05, atol=1e-08, equal_nan=False)
+    err = not torch.allclose(c_dev, c_host, rtol=1e-05, atol=1e-08, equal_nan=False)
 
     gemm_result = GemmResult(a, b, c_dev, c_host, host_time, device_time, err)
     gemm_result.print_success()
@@ -115,7 +115,7 @@ def main():
     gemm(8, 8, 8, False, False) # Warmup gemm. The host is significantly slower on first run (factor ~2x)
     error = 0
     # for m_ in [4, 8, 16, 32, 64, 128, 256, 512, 1024]:
-    for m_ in [256]:
+    for m_ in [64]:
         m = m_
         n = m_
         k = m_
