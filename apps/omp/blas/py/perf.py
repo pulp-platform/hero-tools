@@ -10,7 +10,7 @@
 import ctypes
 from typing import List
 # Load the openblas library. This allows us to call functions from the library and get the performance counters.
-blaslib = ctypes.CDLL("/scratch/msc25f15/hero-tools/apps/omp/OpenBLAS/libopenblas_riscv64_generic-r0.3.27.dev.so")
+blaslib = ctypes.CDLL("/scratch/msc25f15/hero-tools/apps/omp/OpenBLAS/install/lib/libopenblas_riscv64_generic-r0.3.27.dev.so")
 
 class PerfCyclesDev(ctypes.Structure):
     _fields_ = [("tot", ctypes.c_uint32),
