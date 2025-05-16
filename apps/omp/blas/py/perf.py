@@ -22,6 +22,9 @@ blaslib.get_hero_num_perf_cycles_dev.restype = ctypes.c_int
 blaslib.get_hero_perf_cycles_dev.restype = ctypes.POINTER(PerfCyclesDev)
 
 
+def openblas_hero_init():
+    blaslib.openblas_hero_init()
+
 def get_perf_cycles_dev() -> List[PerfCyclesDev]:
     """
     Get the performance cycles for the device.

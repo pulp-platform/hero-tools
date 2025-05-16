@@ -1,13 +1,15 @@
 import time
 import os
-
+os.environ["OPENBLAS_USE_HERO"] = "" # Unset here because i dont want any calls during import numpy to openblas/ hero inits
 import numpy as np
 
 import perf
-
+# np.set_printoptions(threshold=np.inf)
 np.random.seed(0)
 rng = np.random.default_rng(0)
 LOG_PATH = "/scratch/msc25f15/measurements/"
+
+DTYPE = np.float64
 
 class GemmResult:
     def __init__(self,a,b,c_dev,c_host,host_time,device_time,err):
@@ -36,15 +38,21 @@ class GemmResult:
         print(f"host res:\n{self.c_host}")
         print(np.allclose(self.c_dev, self.c_host, rtol=1e-05, atol=1e-08, equal_nan=False))
         print(np.isclose(self.c_dev, self.c_host, rtol=1e-05, atol=1e-08, equal_nan=False))
+        wrong_indices = np.argwhere(~np.isclose(self.c_dev, self.c_host, rtol=1e-05, atol=1e-08, equal_nan=False))
+        print(wrong_indices)
+        for i in range(len(wrong_indices)):
+            print(f"m: {wrong_indices[i][0]}, n: {wrong_indices[i][1]}")
+            print(f"c_dev: {self.c_dev[wrong_indices[i][0]][wrong_indices[i][1]]}")
+            print(f"c_host: {self.c_host[wrong_indices[i][0]][wrong_indices[i][1]]}")
+
 
 def hero_init():
     # Initialize hero
     print("Initializing hero")
     os.environ["OPENBLAS_USE_HERO"] = "1"
-    a = rng.random(16, dtype=np.float64)
-    b = rng.random(16, dtype=np.float64)
-    test = np.dot(a,b)
+    perf.openblas_hero_init()
     print("Done")
+    # input("Press enter to continue")
 
 def gemm_nn(a,b):
     return a @ b
@@ -69,8 +77,9 @@ def get_gemm_func(trans_a:bool, trans_b:bool) -> callable:
 def gemm(m:int, n:int, k:int, trans_a:bool=False, trans_b:bool=False):
     print(f"gemm-{m}-{n}-{k}-ta:{trans_a}-tb:{trans_b}")
 
-    a = rng.random((k,m), dtype=np.float64) if trans_a else rng.random((m,k), dtype=np.float64)
-    b = rng.random((n,k), dtype=np.float64) if trans_b else rng.random((k,n), dtype=np.float64)
+    a = rng.random((k,m), dtype=DTYPE) if trans_a else rng.random((m,k), dtype=DTYPE)
+    b = rng.random((n,k), dtype=DTYPE) if trans_b else rng.random((k,n), dtype=DTYPE)
+    b = np.ones((n,k), dtype=DTYPE) if trans_b else np.ones((k,n), dtype=DTYPE)
 
     gemm = get_gemm_func(trans_a, trans_b)
 
@@ -110,15 +119,17 @@ def main():
     with open(logfile, "w") as f:
         f.write(",".join(log_columns) + "\n")
 
-    gemm(8, 8, 8, False, False) # Warmup gemm. The host is significantly slower on first run (factor ~2x)
+    # gemm(8, 8, 8, False, False) # Warmup gemm. The host is significantly slower on first run (factor ~2x)
     error = 0
-    # for m_ in [4, 8, 16, 32, 64, 128, 256, 512, 1024]:
-    for m_ in [64]:
+    measurement_counter = 0
+    for m_ in [4, 8, 16, 32, 64, 128, 256, 512, 1024]:
+    # for m_ in [32]:
         m = m_
         n = m_
         k = m_
         for trans_a in [False, True]:
-            for trans_b in [False, True]:
+            for trans_b in [False,True]:
+                measurement_counter += 1
                 gemm_result:GemmResult = gemm(m, n, k, trans_a, trans_b)
                 error += gemm_result.err
                 host_measurements.append((m, n, k, trans_a, trans_b, gemm_result.device_time, gemm_result.host_time))
@@ -130,7 +141,7 @@ def main():
     device_cycles = perf.get_perf_cycles_dev()
     # The first 2 are from the init and the third one is the warmup gemm
     dev_cycles_measurements = []
-    for dev_cycle in device_cycles[2:]:
+    for dev_cycle in device_cycles[(len(device_cycles)-measurement_counter):]: # only log the actual gemm measurements
         dev_cycles_measurements.append((dev_cycle.tot, dev_cycle.dma, dev_cycle.issue, dev_cycle.compute))
     
     with open(logfile, "a") as f:
