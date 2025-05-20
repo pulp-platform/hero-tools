@@ -1,5 +1,5 @@
 # BLAS
-
+NOT RECOMMENDED check app-libs.md on how to build blas
 ## Description
 
 HeroSDK proposes a custom OpenBLAS library.

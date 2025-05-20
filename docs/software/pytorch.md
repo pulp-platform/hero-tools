@@ -1,5 +1,5 @@
 # Pytorch 
-
+NOT RECOMMENDED check app-libs.md on how to build pytorch
 ## Description
 It is possible to build Pytorch using the HeroSDK custom OpenBLAS library.
 

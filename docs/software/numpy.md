@@ -1,5 +1,5 @@
 # Numpy
-
+NOT RECOMMENDED check app-libs.md on how to build numpy
 ## Description
 
 It is possible to compile Numpy with the HeroSDK custom OpenBLAS library.

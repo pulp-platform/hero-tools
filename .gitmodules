@@ -9,6 +9,13 @@
 [submodule "sw/libhero/vendor/o1heap"]
 	path = sw/libhero/vendor/o1heap
 	url = https://github.com/pavel-kirienko/o1heap
-[submodule "apps/omp/OpenBLAS"]
-	path = apps/omp/OpenBLAS
+[submodule "apps/omp/libs/OpenBLAS"]
+	path = apps/omp/libs/OpenBLAS
 	url = git@iis-git.ee.ethz.ch:hero/OpenBLAS.git
+	branch = jm/hero
+[submodule "apps/omp/libs/numpy"]
+	path = apps/omp/libs/numpy
+	url = git@github.com:numpy/numpy.git
+[submodule "apps/omp/libs/pytorch"]
+	path = apps/omp/libs/pytorch
+	url = git@iis-git.ee.ethz.ch:hero/pytorch.git
