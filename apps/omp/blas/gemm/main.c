@@ -15,13 +15,15 @@
 
 #define ALIGN_UP(X, Y) X
 
+extern void dgemm_(char*, char*, int*, int*,int*, double*, double*, int*, double*, int*, double*, double*, int*);
+
 int main(int argc, char *argv[])
 {
     // A is m x k, B is k x n, C is m x n
-    blasint m = 32, k = 32, n = 32; // k is the inner dimension
+    blasint m = 8, n = 7, k = 6; // k is the inner dimension
     double *A_ptr, *B_ptr, *C_ptr;
     double *A_test, *B_test, *C_test, *out_test;
-    double alpha = 1., beta = 0.;
+    double alpha = 1, beta = 0.;
 
     A_ptr    = aligned_alloc(0x1000, ALIGN_UP(m * k *     sizeof(double), 0x1000));
     B_ptr    = aligned_alloc(0x1000, ALIGN_UP(    k * n * sizeof(double), 0x1000));
@@ -54,9 +56,9 @@ int main(int argc, char *argv[])
     memcpy(B_ptr, B_test, k * n * sizeof(double));
     memcpy(C_ptr, C_test, m * n * sizeof(double));
 
-    printf("main.c: A: %llx\n", (unsigned long long)A_ptr);
-    printf("main.c: B: %llx\n", (unsigned long long)B_ptr);
-    printf("main.c: C: %llx\n", (unsigned long long)C_ptr);
+    // printf("main.c: A: %llx\n", (unsigned long long)A_ptr);
+    // printf("main.c: B: %llx\n", (unsigned long long)B_ptr);
+    // printf("main.c: C: %llx\n", (unsigned long long)C_ptr);
 
     // for (int i = 0; i < m; ++i){ 
     //     printf("main.c: A[%d]: ", i);
@@ -73,13 +75,15 @@ int main(int argc, char *argv[])
     // }
 
     // init_omp_target();
-    cblas_ddot(m, A_ptr, 1, B_ptr, 1);
+    openblas_hero_init();
 
     hero_add_timestamp("enter_cblas_dgemm", __func__, 0);
 
+    char ta = 'N';
+    char tb = 'N';
 
-    cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, m, n, k, alpha, A_ptr, k, B_ptr, n, beta, C_ptr, n);
-    // cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasNoTrans, m, n, k, alpha, A_ptr, k, B_ptr, k, beta, C_ptr, n);
+    cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasNoTrans, m, n, k, alpha, A_ptr, k, B_ptr, n, beta, C_ptr, n);
+    // dgemm_(&ta, &tb, &m, &n, &k, &alpha, A_ptr, &m, B_ptr, &k, &beta, C_ptr, &m);
 
     hero_add_timestamp("exit_cblas_dgemm", __func__, 0);
 
