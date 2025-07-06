@@ -31,7 +31,7 @@
 #include "carfield.h"
 #include "carfield_driver.h"
 
-ssize_t card_read(struct file *filp, char __user *buff, size_t count,
+static ssize_t card_read(struct file *filp, char __user *buff, size_t count,
                   loff_t *f_pos) {
     struct cardev_private_data *cardev_data =
         (struct cardev_private_data *)filp->private_data;
@@ -53,7 +53,7 @@ ssize_t card_read(struct file *filp, char __user *buff, size_t count,
     return count;
 }
 
-int check_permission(int dev_perm, int acc_mode) {
+static int check_permission(int dev_perm, int acc_mode) {
     if (dev_perm == RDWR)
         return 0;
 
@@ -70,7 +70,7 @@ int check_permission(int dev_perm, int acc_mode) {
     return -EPERM;
 }
 
-int card_open(struct inode *inode, struct file *filp) {
+static int card_open(struct inode *inode, struct file *filp) {
     int ret;
     struct cardev_private_data *cardev_data;
     cardev_data = container_of(inode->i_cdev, struct cardev_private_data, cdev);
@@ -79,12 +79,12 @@ int card_open(struct inode *inode, struct file *filp) {
     return ret;
 }
 
-int card_release(struct inode *inode, struct file *filp) {
+static int card_release(struct inode *inode, struct file *filp) {
     // pr_info("release was successful \n");
     return 0;
 }
 
-int card_mmap(struct file *filp, struct vm_area_struct *vma) {
+static int card_mmap(struct file *filp, struct vm_area_struct *vma) {
     struct k_list *bufs_tail = NULL;
     unsigned long mapoffset, vsize, psize;
     char type[20];
@@ -193,13 +193,13 @@ static long card_ioctl(struct file *file, unsigned int cmd,
     case IOCTL_DMA_ALLOC: {
         dma_addr_t result_phys = 0;
         void *result_virt = 0;
-        pr_debug("dma_alloc_coherent %p, %llx (%llx pages)\n",
+        pr_debug("dma_alloc_coherent %p, %lx (%x pages)\n",
                &cardev_data->pdev->dev, arg.size,
                1 << order_base_2(ALIGN(arg.size, PAGE_SIZE) / PAGE_SIZE));
         // Alloc memory region (note PHY address = DMA address), issue with
         // dma_alloc_coherent on milk-v
 
-        result_virt = __get_free_pages(
+        result_virt = (void *) __get_free_pages(
             GFP_KERNEL | GFP_DMA32,
             order_base_2(ALIGN(arg.size, PAGE_SIZE) / PAGE_SIZE));
         result_phys = virt_to_phys(result_virt);
@@ -215,11 +215,11 @@ static long card_ioctl(struct file *file, unsigned int cmd,
         // dma_alloc_coherent(&cardev_data->pdev->dev, ALIGN(arg.size,
         // PAGE_SIZE), &result_phys, GFP_KERNEL);
 
-        pr_debug("dma_alloc_coherent returns %llx %llx\n", result_virt,
+        pr_debug("dma_alloc_coherent returns %p %llx\n", result_virt,
                result_phys);
         if (!result_virt)
             return -ENOMEM;
-        arg.result_virt_addr = result_virt;
+        arg.result_virt_addr = (uint64_t) result_virt;
         arg.result_phys_addr = result_phys;
 
         // Offset if there is a PCIe endpoint in the device (then the driver
@@ -227,13 +227,13 @@ static long card_ioctl(struct file *file, unsigned int cmd,
         // device's tree
         if (cardev_data->pcie_axi_bar_mem.pbase)
             arg.result_phys_addr +=
-                0xffffffff & cardev_data->pcie_axi_bar_mem.pbase - 0x40000000;
+                0xffffffff & (cardev_data->pcie_axi_bar_mem.pbase - 0x40000000);
 
         // Add to the buffer list
         struct k_list *new = kmalloc(sizeof(struct k_list), GFP_KERNEL);
         new->data = kmalloc(sizeof(struct shared_mem), GFP_KERNEL);
         new->data->pbase = arg.result_phys_addr;
-        new->data->vbase = arg.result_virt_addr;
+        new->data->vbase = (void *) arg.result_virt_addr;
         new->data->size = arg.size;
         list_add_tail(&new->list, &cardev_data->test_head);
 

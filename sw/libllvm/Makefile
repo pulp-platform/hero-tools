@@ -4,7 +4,7 @@
 #
 # Cyril Koenig <cykoenig@iis.ee.ethz.ch>
 #
-# This file builds LLVM runtime librairies on RV64 as they are required
+# This file builds LLVM runtime libraries on RV64 as they are required
 # to build libomp.so on RV64
 
 HERO_ROOT ?= $(realpath ../..)
@@ -44,7 +44,7 @@ configure:
 build.ninja: configure
 
 compile: build.ninja
-	ninja -j `nproc`
+	ninja -j `nproc` llvm-libraries
 # Bin takes a lost of space for nothing
 	rm -rf bin
 

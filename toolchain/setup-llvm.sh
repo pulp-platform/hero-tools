@@ -2,7 +2,8 @@
 # Licensed under the Apache License, Version 2.0, see LICENSE for details.
 # SPDX-License-Identifier: Apache-2.0
 
-#!/bin/bash -xe
+#!/bin/bash -x
+set -e
 
 # This script is usually executed in output/tc-llvm
 # THIS_DIR holds the script's path (toolchain)
@@ -21,7 +22,7 @@ if [ ! -z "$1" ]; then
 fi
 
 # Use all procs
-if [ "x${PARALLEL_JOBS}" == "x" ]; then
+if [ -z "$PARALLEL_JOBS" ]; then
   PARALLEL_JOBS=$(nproc)
 fi
 
@@ -52,7 +53,7 @@ echo "Requesting cmake $CMAKE"
 unset HERO_PULP_INC_DIR
 unset HERO_LIBPULP_DIR
 # remove HERO_INSTALL subdirectories from path to prevent incorrect sysroot to be located
-PATH=`sed "s~${HERO_INSTALL}[^:]*:~~g" <<< $PATH`
+PATH=`echo $PATH | sed "s~${HERO_INSTALL}[^:]*:~~g"
 
 # setup llvm build
 mkdir -p llvm_build

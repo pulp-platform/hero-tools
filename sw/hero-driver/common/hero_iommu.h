@@ -7,6 +7,7 @@
 #pragma once
 
 #include <linux/types.h>
+#include <linux/iommu.h>
 
 struct hero_iommu_region {
     u64 user_addr;

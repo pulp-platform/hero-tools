@@ -43,7 +43,6 @@ struct cardrv_private_data cardrv_data;
 int already_entered[64];
 static irqreturn_t carfield_handle_irq(int irq, void *_pdev) {
     struct platform_device *pdev = _pdev;
-    unsigned int pending;
     struct cardev_private_data *dev_data = dev_get_drvdata(&pdev->dev);
     struct irq_desc *desc = irq_data_to_desc(irq_get_irq_data(irq));
     uint32_t old;
@@ -63,12 +62,11 @@ static irqreturn_t carfield_handle_irq(int irq, void *_pdev) {
     return IRQ_HANDLED;
 }
 
-int probe_node(struct platform_device *pdev,
+static int probe_node(struct platform_device *pdev,
                struct cardev_private_data *dev_data, struct shared_mem *result,
                const char *name) {
     int err;
     struct device_node *tmp_np, *tmp_mem_np;
-    struct reserved_mem *tmp_mem;
     struct resource tmp_res, tmp_mem_res;
 
     // Get the node in the DTS
@@ -96,7 +94,7 @@ int probe_node(struct platform_device *pdev,
                 // Save the informations in the char device (for card_read)
                 dev_data->buffer_size +=
                     sprintf(dev_data->buffer + dev_data->buffer_size,
-                            "%s: %px size = %x\n", tmp_mem_np->name,
+                            "%s: %llx size = %llx\n", tmp_mem_np->name,
                             dev_data->l3_mem.pbase, dev_data->l3_mem.size);
             }
             pr_info("Found reserved mem\n");
@@ -111,10 +109,10 @@ int probe_node(struct platform_device *pdev,
         } else {
             result->pbase = tmp_res.start;
             result->size = resource_size(&tmp_res);
-            pr_info("Allocated %s io-region (%llx %llx -> %llx)\n", name,
+            pr_info("Allocated %s io-region (%llx %llx -> %p)\n", name,
                     result->pbase, result->size, result->vbase);
             // Try to access the first address
-            pr_info("Probing %s : (%llx)\n", name, (uint32_t *)result->vbase);
+            pr_info("Probing %s : (%p)\n", name, (uint32_t *)result->vbase);
             pr_info(" %x\n", *((uint32_t *)result->vbase));
             if (*((uint32_t *)result->vbase) == 0xbadcab1e) {
                 pr_warn("%s not found in hardware (0xbadcab1e)!\n", name);
@@ -122,7 +120,7 @@ int probe_node(struct platform_device *pdev,
             }
             // Save the informations in the char device (for card_read)
             dev_data->buffer_size += sprintf(
-                dev_data->buffer + dev_data->buffer_size, "%s: %px size = %x\n",
+                dev_data->buffer + dev_data->buffer_size, "%s: %llx size = %llx\n",
                 name, result->pbase, result->size);
         }
         return err;
@@ -135,7 +133,7 @@ probe_node_error:
 }
 
 // gets called when matched platform device
-int card_platform_driver_probe(struct platform_device *pdev) {
+static int card_platform_driver_probe(struct platform_device *pdev) {
     int ret, irq, i;
     struct cardev_private_data *dev_data;
     struct irq_desc *tmp_irq_desc;
@@ -158,7 +156,7 @@ int card_platform_driver_probe(struct platform_device *pdev) {
     pr_debug(
         "platform_device(%p) : name=%s ; id=%i ; id_auto=%i ; dev=%p(%s) ; "
         "num_ressources=%i ; id_entry=%p\n",
-        pdev, pdev->name, pdev->id, pdev->id_auto, pdev->dev,
+        &pdev, pdev->name, pdev->id, pdev->id_auto, &pdev->dev,
         pdev->dev.init_name, pdev->num_resources, pdev->id_entry);
 
     /* Dynamically allocate memory for the device buffer using size information
@@ -205,7 +203,7 @@ int card_platform_driver_probe(struct platform_device *pdev) {
         if (ret)
             pr_err("Request gpio irq %i failed with: %i\n", i, ret);
         tmp_irq_desc = irq_data_to_desc(irq_get_irq_data(irq));
-        pr_info("Request gpio irq %i (%i) : %i\n", irq,
+        pr_info("Request gpio irq %i (%lu) : %i\n", irq,
                 tmp_irq_desc->irq_data.hwirq, ret);
     }
 
@@ -255,7 +253,7 @@ int card_platform_driver_probe(struct platform_device *pdev) {
     INIT_LIST_HEAD(&dev_data->iommu_region_list);
 
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(6,5,0)
-    // Get IOMMU
+    // Setup IOMMU and create one-to-one mappings
     if (iommu_present(&platform_bus_type)) {
         dev_data->iommu_domain = iommu_domain_alloc(&platform_bus_type);
         if (!dev_data->iommu_domain) {
@@ -304,6 +302,11 @@ int card_platform_driver_probe(struct platform_device *pdev) {
 
         pr_info("Attached Spatz to IOMMU domain\n");
     }
+#else
+    // Set IOMMU as passthrough if not supported by the kernel
+    probe_node(pdev, dev_data, &dev_data->iommu_mem, "iommu");
+    if(dev_data->iommu_mem.vbase)
+        *(uint32_t *)(dev_data->iommu_mem.vbase + 0x10) = 0x1;
 #endif
 
     // DMA buffer list
@@ -335,10 +338,10 @@ int card_platform_driver_probe(struct platform_device *pdev) {
 }
 
 // gets called when the device is removed from the system
-int card_platform_driver_remove(struct platform_device *pdev) {
+static int card_platform_driver_remove(struct platform_device *pdev) {
     struct cardev_private_data *dev_data = dev_get_drvdata(&pdev->dev);
     struct device *spatz_dev;
-    int ret;
+    // int ret;
 
     // ret = iommu_unmap(dev_data->iommu_domain, dev_data->l2_intl_0_mem.pbase,
     //                   dev_data->l2_intl_0_mem.size);
