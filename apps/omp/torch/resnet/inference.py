@@ -28,7 +28,7 @@ def openblas_hero_init():
     print("Initializing hero")
     blaslib.openblas_hero_init()
 
-def print_top5_labels(output_data)
+def print_top5_labels(output_data):
     with open(CLASS_LABELS) as f:
         labels = [line.strip() for line in f]
 
@@ -58,8 +58,8 @@ def main():
 
     # Convert to numpy, normalize and reorder axes
     input_data = np.asarray(image, dtype=np.float32) / 255.0  # Shape: [224, 224, 3]
-    input_data = np.transpose(array, (2, 0, 1))  # Shape: [3, 224, 224]
-    input_data = np.expand_dims(array, axis=0)  # Shape: [1, 3, 224, 224]
+    input_data = np.transpose(input_data, (2, 0, 1))  # Shape: [3, 224, 224]
+    input_data = np.expand_dims(input_data, axis=0)  # Shape: [1, 3, 224, 224]
 
     print("Input shape:", input_data.shape)
     input_shape = input_details[0]['shape']
@@ -72,7 +72,7 @@ def main():
         start_time_acc = time.perf_counter()
         openblas_hero_init()
         interpreter.invoke()
-        duration_acc = time.perf_counter() - start_acc
+        duration_acc = time.perf_counter() - start_time_acc
         print("Done")
         print(f"Inference time: {duration_acc} seconds")
         # The function `get_tensor()` returns a copy of the tensor data.
@@ -87,7 +87,7 @@ def main():
         os.environ["OPENBLAS_USE_HERO"] = ""
         start_time_no_acc = time.perf_counter()
         interpreter.invoke()
-        duration_no_acc = time.perf_counter() - start_no_acc
+        duration_no_acc = time.perf_counter() - start_time_no_acc
         print("Done")
         print(f"Inference time: {duration_no_acc} seconds")
         # The function `get_tensor()` returns a copy of the tensor data.
