@@ -1,0 +1,10 @@
+Example application running a resnet model on CVA6 with offloading to a snitch cluster
+
+Use resnet_to_flite.py to convert Resnet as supplied by torchvision into a tflite model
+
+Converting the model requires
+
+ai-edge-torch
+numpy
+torch
+torchvision

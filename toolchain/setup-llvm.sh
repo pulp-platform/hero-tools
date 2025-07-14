@@ -76,6 +76,7 @@ ${CMAKE} \
     -DLLVM_OPTIMIZED_TABLEGEN=True \
     -DCMAKE_C_COMPILER=$CC \
     -DCMAKE_CXX_COMPILER=$CXX \
+    -DOPENMP_ENABLE_LIBOMPTARGET=OFF \
     -G Ninja $THIS_DIR/llvm-project/llvm
 ninja -j ${PARALLEL_JOBS}
 ninja install
@@ -96,4 +97,4 @@ cd ..
 # Install wrapper script (this script invokes custom passes)
 # FIXME: this wrapper script should be transparantly included in the HC compiler
 echo "Installing hc-omp-pass wrapper script"
-cp $THIS_DIR/llvm-support/hc-omp-pass $HERO_INSTALL/bin
+cp $THIS_DIR/llvm-support/hc-omp-pass $HERO_INSTALL/bin/

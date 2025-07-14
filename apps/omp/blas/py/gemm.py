@@ -7,7 +7,8 @@ import perf
 # np.set_printoptions(threshold=np.inf)
 np.random.seed(0)
 rng = np.random.default_rng(0)
-LOG_PATH = "/scratch/msc25f15/measurements/"
+# LOG_PATH = "/scratch/msc25f15/measurements/"
+LOG_PATH = "."
 
 DTYPE = np.float64
 
@@ -79,7 +80,7 @@ def gemm(m:int, n:int, k:int, trans_a:bool=False, trans_b:bool=False):
 
     a = rng.random((k,m), dtype=DTYPE) if trans_a else rng.random((m,k), dtype=DTYPE)
     b = rng.random((n,k), dtype=DTYPE) if trans_b else rng.random((k,n), dtype=DTYPE)
-    b = np.ones((n,k), dtype=DTYPE) if trans_b else np.ones((k,n), dtype=DTYPE)
+    # b = np.ones((n,k), dtype=DTYPE) if trans_b else np.ones((k,n), dtype=DTYPE)
 
     gemm = get_gemm_func(trans_a, trans_b)
 
@@ -122,8 +123,8 @@ def main():
     # gemm(8, 8, 8, False, False) # Warmup gemm. The host is significantly slower on first run (factor ~2x)
     error = 0
     measurement_counter = 0
-    for m_ in [4, 8, 16, 32, 64, 128, 256, 512, 1024]:
-    # for m_ in [32]:
+    # for m_ in [4, 8, 16, 32, 64, 128, 256, 512, 1024]:
+    for m_ in [64]:
         m = m_
         n = m_
         k = m_
@@ -133,8 +134,8 @@ def main():
                 gemm_result:GemmResult = gemm(m, n, k, trans_a, trans_b)
                 error += gemm_result.err
                 host_measurements.append((m, n, k, trans_a, trans_b, gemm_result.device_time, gemm_result.host_time))
-                if gemm_result.err:
-                    gemm_result.print_debug_info()   
+                # if gemm_result.err:
+                #     gemm_result.print_debug_info()   
 
     print("Export timestamps")
     perf.print_perf_cycles_dev(native=False)

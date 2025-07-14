@@ -22,7 +22,7 @@ all: modules
 build: modules
 
 modules:
-	$(MAKE) ARCH=$(ARCH) CROSS_COMPILE=$(CROSS_COMPILE) -C $(KERNEL_DIR_$(PLATFORM)) M=$(shell pwd) ARCH=riscv modules
+	$(MAKE) ARCH=$(ARCH) CROSS_COMPILE=$(CROSS_COMPILE) -C $(KERNEL_DIR_$(PLATFORM)) EXTRA_CFLAGS="-fno-stack-protector" M=$(shell pwd) ARCH=riscv modules
 
 dis: modules
 	$(CROSS_COMPILE_$(PLATFORM))objdump -DS carfield.ko > carfield.disasm

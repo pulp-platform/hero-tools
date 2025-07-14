@@ -75,29 +75,34 @@ int main(int argc, char *argv[])
     // }
 
     // init_omp_target();
+    setenv("OPENBLAS_USE_HERO", "1", 1);
     openblas_hero_init();
 
     hero_add_timestamp("enter_cblas_dgemm", __func__, 0);
 
-    char ta = 'N';
+    char ta = 'T';
     char tb = 'N';
 
-    cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasNoTrans, m, n, k, alpha, A_ptr, k, B_ptr, n, beta, C_ptr, n);
-    // dgemm_(&ta, &tb, &m, &n, &k, &alpha, A_ptr, &m, B_ptr, &k, &beta, C_ptr, &m);
+    // cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasNoTrans, m, n, k, alpha, A_ptr, k, B_ptr, n, beta, C_ptr, n);
+    dgemm_(&ta, &tb, &m, &n, &k, &alpha, A_ptr, &k, B_ptr, &k, &beta, C_ptr, &m);
 
     hero_add_timestamp("exit_cblas_dgemm", __func__, 0);
 
-    for (int i = 0; i < m; ++i) {
-        for (int j = 0; j < n; ++j) {
-            double res = 0;
-            for (int l = 0; l < k; ++l) {
-                res += A_test[i * k + l] * B_test[l * n + j];
-            }
-            res *= alpha;
-            res += beta * C_test[i * n + j];
-            out_test[i * n + j] = res;
-        }
-    }
+
+    unsetenv("OPENBLAS_USE_HERO");
+    dgemm_(&ta, &tb, &m, &n, &k, &alpha, A_test, &k, B_test, &k, &beta, out_test, &m);
+
+    // for (int i = 0; i < m; ++i) {
+    //     for (int j = 0; j < n; ++j) {
+    //         double res = 0;
+    //         for (int l = 0; l < k; ++l) {
+    //             res += A_test[i * k + l] * B_test[l * n + j];
+    //         }
+    //         res *= alpha;
+    //         res += beta * C_test[i * n + j];
+    //         out_test[i * n + j] = res;
+    //     }
+    // }
 
     asm volatile("fence");
 

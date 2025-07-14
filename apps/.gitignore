@@ -12,3 +12,4 @@ a.out*
 *.bin
 out.txt
 **/__pycache__/**
+**/build**/
