@@ -156,10 +156,11 @@ make -C $HERO_ROOT/sw/libomp HERO_HOST=sg2042 HERO_DEVICE=carfield_snitch_cluste
 Similarly, you can deploy the libraries to the `rootfs` if you are cross-compiling a Linux image:
 
 ```bash
-mkdir -p $(HERO_CVA6_SDK_DIR)/rootfs/usr/lib
-cp $(HERO_SW_DIR)/libomp/lib/*.so $(HERO_CVA6_SDK_DIR)/rootfs/usr/lib
-cp $(HERO_SW_DIR)/libhero/lib/*.so $(HERO_CVA6_SDK_DIR)/rootfs/usr/lib
+mkdir -p $(CVA6_SDK)/rootfs/usr/lib
+cp $(HERO_ROOT)/sw/libomp/lib/*.so $(CVA6_SDK)/rootfs/usr/lib
+cp $(HERO_ROOT)/sw/libhero/lib/*.so $(CVA6_SDK)/rootfs/usr/lib
 # Now you need to rebuild your Linux image
+make -C $HERO_ROOT/cva6-sdk clean images
 ```
 
 ## Buiding the device runtime library
