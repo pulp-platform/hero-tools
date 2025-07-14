@@ -252,10 +252,10 @@ static int card_platform_driver_probe(struct platform_device *pdev) {
     // IOMMU region list
     INIT_LIST_HEAD(&dev_data->iommu_region_list);
 
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(6,5,0)
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(6,13,0)
     // Setup IOMMU and create one-to-one mappings
-    if (iommu_present(&platform_bus_type)) {
-        dev_data->iommu_domain = iommu_domain_alloc(&platform_bus_type);
+    dev_data->iommu_domain = iommu_paging_domain_alloc(&pdev->dev);
+    if (!IS_ERR(dev_data->iommu_domain)) {
         if (!dev_data->iommu_domain) {
             pr_err("Cannot allocate iommu_domain\n");
             return -ENOMEM;
@@ -338,7 +338,7 @@ static int card_platform_driver_probe(struct platform_device *pdev) {
 }
 
 // gets called when the device is removed from the system
-static int card_platform_driver_remove(struct platform_device *pdev) {
+static void card_platform_driver_remove(struct platform_device *pdev) {
     struct cardev_private_data *dev_data = dev_get_drvdata(&pdev->dev);
     struct device *spatz_dev;
     // int ret;
@@ -380,8 +380,6 @@ static int card_platform_driver_remove(struct platform_device *pdev) {
     cardrv_data.total_devices--;
 
     pr_debug("A device is removed \n");
-
-    return 0;
 }
 
 static const struct of_device_id carfield_of_match[] = {
