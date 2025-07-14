@@ -7,3 +7,4 @@ output
 /platforms/carfield
 .vscode
 *.d
+venv/
