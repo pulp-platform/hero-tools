@@ -17,7 +17,7 @@ fi
 
 # Parse the device Linux path from buildroot
 if [ -d $CVA6_SDK/buildroot/output/build ]; then
-export BR_LINUX_DIR=$CVA6_SDK/buildroot/output/$(make -C $CVA6_SDK/buildroot linux-show-info \
+export BR_LINUX_DIR=$CVA6_SDK/buildroot/$(make -C $CVA6_SDK/buildroot linux-show-info \
                     | python3 -c "import sys, json; print(json.loads(sys.stdin.readlines()[1])['linux']['build_dir'])")
 fi
 

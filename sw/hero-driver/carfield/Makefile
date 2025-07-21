@@ -28,7 +28,7 @@ dis: modules
 	$(CROSS_COMPILE_$(PLATFORM))objdump -DS carfield.ko > carfield.disasm
 
 deploy:
-	cp carfield.ko $(HERO_ROOT)/cva6-sdk/rootfs/root
+	cp carfield.ko $(CVA6_SDK)/rootfs/root
 
 clean:
 	rm -f modules.order

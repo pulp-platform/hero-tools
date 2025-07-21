@@ -14,6 +14,8 @@ from PIL import Image
 import numpy as np
 from tflite_runtime.interpreter import Interpreter
 
+import perf
+
 
 MODEL = "./model/resnet34.tflite"
 INPUT_IMG = "./data/dog.bmp"
@@ -21,8 +23,10 @@ CLASS_LABELS = "./data/imagenet_classes.txt"
 
 RUN_WITH_ACC = True
 RUN_WITHOUT_ACC = True
+REPORT_PERF = True
 
-blaslib = ctypes.CDLL("libopenblas_riscv64_generic-r0.3.27.dev.so")
+# blaslib = ctypes.CDLL("libopenblas_riscv64_generic-r0.3.27.dev.so")
+blaslib = perf.blaslib
 
 def openblas_hero_init():
     print("Initializing hero")
@@ -98,6 +102,16 @@ def main():
     if RUN_WITH_ACC and RUN_WITHOUT_ACC:
         print("Speedup:", duration_no_acc/duration_acc)
 
+    if REPORT_PERF and RUN_WITH_ACC:
+        print("Performance Counters:")
+        perf.print_perf_cycles_dev(native=False)
+        perf.log_perf_cycles_dev("perf_cycles_dev.txt")
+        print("Performance Counters logged to perf_cycles_dev.txt")
+
+        perf.print_hero_timestamps()
+
+
+    
 
 if __name__ == "__main__":
     main()

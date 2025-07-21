@@ -254,7 +254,7 @@ static int card_platform_driver_probe(struct platform_device *pdev) {
 
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(6,13,0)
     // Setup IOMMU and create one-to-one mappings
-    dev_data->iommu_domain = iommu_paging_domain_alloc(&pdev->dev);
+    dev_data->iommu_domain = iommu_paging_domain_alloc(spatz_dev);
     if (!IS_ERR(dev_data->iommu_domain)) {
         if (!dev_data->iommu_domain) {
             pr_err("Cannot allocate iommu_domain\n");
@@ -301,6 +301,10 @@ static int card_platform_driver_probe(struct platform_device *pdev) {
                         IOMMU_READ | IOMMU_WRITE, GFP_KERNEL);
 
         pr_info("Attached Spatz to IOMMU domain\n");
+    } else {
+        ret = PTR_ERR(dev_data->iommu_domain);
+        pr_err("Cannot find IOMMU: %i\n", ret);
+        dev_data->iommu_domain = NULL;
     }
 #else
     // Set IOMMU as passthrough if not supported by the kernel
@@ -398,6 +402,12 @@ struct platform_driver card_platform_driver = {
         .of_match_table = carfield_of_match,
     }};
 
+static int spatz_platform_driver_probe(struct platform_device *pdev) {
+    // This function is improtant to ensure the probing is not differed
+    printk("Spatz probed");
+    return 0;
+}
+
 static const struct of_device_id spatz_of_match[] = {
     {
         .compatible = "spatz-cluster,carfield",
@@ -407,6 +417,7 @@ static const struct of_device_id spatz_of_match[] = {
 MODULE_DEVICE_TABLE(of, spatz_of_match);
 
 struct platform_driver spatz_platform_driver = {
+    .probe = spatz_platform_driver_probe,
     .driver = {
         .name = "eth-spatz",
         .of_match_table = spatz_of_match,
@@ -451,7 +462,7 @@ static int __init card_platform_driver_init(void) {
 static void __exit card_platform_driver_cleanup(void) {
     // Unregister the platform driver
     platform_driver_unregister(&card_platform_driver);
-    platform_driver_register(&spatz_platform_driver);
+    platform_driver_unregister(&spatz_platform_driver);
 
     // Class destroy
     class_destroy(cardrv_data.class_card);
