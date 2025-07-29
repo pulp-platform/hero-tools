@@ -82,11 +82,21 @@ void hero_print_timestamp() {
 #endif
 }
 
+void hero_clear_timestamps() {
+    hero_num_timestamps = 0;
+    memset(hero_timestamps, 0, sizeof(hero_timestamps));
+}
+
 void hero_print_perf_device_cycles(){
     printf("perf cycles device: tot dma issue compute\n");
     for(int i = 0; i < hero_num_perf_cycles_dev; i++) {
         printf("%u %u %u %u\n", hero_perf_cycles_dev[i].tot, hero_perf_cycles_dev[i].dma, hero_perf_cycles_dev[i].issue, hero_perf_cycles_dev[i].compute);
     }
+}
+
+void hero_clear_perf_device_cycles() {
+    hero_num_perf_cycles_dev = 0;
+    memset(hero_perf_cycles_dev, 0, sizeof(hero_perf_cycles_dev));
 }
 
 int get_hero_num_perf_cycles_dev() {

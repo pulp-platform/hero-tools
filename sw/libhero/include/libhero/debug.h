@@ -17,7 +17,9 @@
 
 void hero_add_timestamp(char str_info[32], char str_func[32], int add_to_trace);
 void hero_print_timestamp();
+void hero_clear_timestamps();
 void hero_print_perf_device_cycles();
+void hero_clear_perf_device_cycles();
 
 int get_hero_num_perf_cycles_dev();
 struct PerfCyclesDev* get_hero_perf_cycles_dev();
