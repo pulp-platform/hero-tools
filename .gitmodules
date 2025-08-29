@@ -1,17 +1,17 @@
 [submodule "cva6-sdk"]
 	path = cva6-sdk
-	url = git@iis-git.ee.ethz.ch/chency/theses/pytorch-hero/cva6-sdk.git
+	url = git@iis-git.ee.ethz.ch:chency/theses/pytorch-hero/cva6-sdk.git
 	ignore = dirty
 [submodule "toolchain/llvm-project"]
 	path = toolchain/llvm-project
-	url = git@iis-git.ee.ethz.ch/chency/theses/pytorch-hero/llvm-project.git
+	url = git@iis-git.ee.ethz.ch:chency/theses/pytorch-hero/llvm-project.git
 	ignore = dirty
 [submodule "sw/libhero/vendor/o1heap"]
 	path = sw/libhero/vendor/o1heap
 	url = https://github.com/pavel-kirienko/o1heap
 [submodule "apps/omp/libs/OpenBLAS"]
 	path = apps/omp/libs/OpenBLAS
-	url = git@iis-git.ee.ethz.ch/chency/theses/pytorch-hero/OpenBLAS.git
+	url = git@iis-git.ee.ethz.ch:chency/theses/pytorch-hero/OpenBLAS.git
 	branch = jm/hero
 [submodule "apps/omp/libs/numpy"]
 	path = apps/omp/libs/numpy
