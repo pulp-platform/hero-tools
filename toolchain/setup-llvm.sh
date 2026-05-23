@@ -53,7 +53,7 @@ echo "Requesting cmake $CMAKE"
 unset HERO_PULP_INC_DIR
 unset HERO_LIBPULP_DIR
 # remove HERO_INSTALL subdirectories from path to prevent incorrect sysroot to be located
-PATH=`echo $PATH | sed "s~${HERO_INSTALL}[^:]*:~~g"
+PATH=`echo $PATH | sed "s~${HERO_INSTALL}[^:]*:~~g"`
 
 # setup llvm build
 mkdir -p llvm_build

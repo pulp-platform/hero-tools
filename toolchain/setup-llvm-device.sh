@@ -39,7 +39,7 @@ echo "Requesting cmake $CMAKE"
 cd newlib-rv${ARCHBITS}-${MARCH}-${MABI}
 
 ./configure                                           \
-    --target=riscv${ARCHBITS}-unknown-elf                      \
+    --target=riscv${ARCHBITS}-unknown-elf             \
     -nfp                                              \
     --prefix=${HERO_INSTALL}/${MARCH}-${MABI}/        \
     AR_FOR_TARGET=${HERO_INSTALL}/bin/llvm-ar         \
@@ -50,7 +50,7 @@ cd newlib-rv${ARCHBITS}-${MARCH}-${MABI}
     CFLAGS_FOR_TARGET="-mno-relax -DMALLOC_PROVIDED=1"
 
 # Build newlib
-make
+make -j
 make install
 
 cd ..
