@@ -48,6 +48,9 @@ CFLAGS_HOST += -Iinclude -Isrc -Ivendor/o1heap/o1heap
 SRCS_HOST   := src/host/common/hero_api.c vendor/o1heap/o1heap/o1heap.c $(SRCS_HOST_$(HERO_DEVICE))
 OBJS_HOST   := $(SRCS_HOST:%.c=%.o)
 
+# Outputs
+all: lib/libhero_$(HERO_DEVICE).so lib/libhero_$(HERO_DEVICE).a lib/libhero_$(HERO_DEVICE).dump libdev/libhero_$(HERO_DEVICE).a libdev/libhero_$(HERO_DEVICE).dump
+
 src/host/%.o : src/host/%.c
 	$(CC) $(CFLAGS_HOST) $^ -c -o $@
 
@@ -82,9 +85,6 @@ src/device/%.o : src/device/%.S
 libdev/libhero_$(HERO_DEVICE).a: $(OBJS_DEVICE) | check_platform
 	mkdir -p libdev
 	$(AR) rvs -o $@ $^
-
-# Outputs
-all: lib/libhero_$(HERO_DEVICE).so lib/libhero_$(HERO_DEVICE).a lib/libhero_$(HERO_DEVICE).dump libdev/libhero_$(HERO_DEVICE).a libdev/libhero_$(HERO_DEVICE).dump
 
 %.dump : %.a
 	$(OBJDUMP) -S $^ > $@
