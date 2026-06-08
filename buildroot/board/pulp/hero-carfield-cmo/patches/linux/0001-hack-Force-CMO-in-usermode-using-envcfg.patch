@@ -1,0 +1,24 @@
+From 219550dd4849e66ae62912cb9e393aa25b0514db Mon Sep 17 00:00:00 2001
+From: Cyril Koenig <cyril27koenig@gmail.com>
+Date: Wed, 3 Jun 2026 09:38:24 +0200
+Subject: [PATCH] hack: Force CMO in usermode using envcfg
+
+---
+ arch/riscv/include/asm/switch_to.h | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/arch/riscv/include/asm/switch_to.h b/arch/riscv/include/asm/switch_to.h
+index 94e33216b..3c38e66bd 100644
+--- a/arch/riscv/include/asm/switch_to.h
++++ b/arch/riscv/include/asm/switch_to.h
+@@ -114,6 +114,7 @@ static inline bool switch_to_should_flush_icache(struct task_struct *task)
+ do {							\
+ 	struct task_struct *__prev = (prev);		\
+ 	struct task_struct *__next = (next);		\
++	__next->thread.envcfg |= 0x70; \
+ 	__set_prev_cpu(__prev->thread);			\
+ 	if (has_fpu())					\
+ 		__switch_to_fpu(__prev, __next);	\
+-- 
+2.31.1
+

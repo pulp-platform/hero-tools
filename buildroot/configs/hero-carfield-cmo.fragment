@@ -1,3 +1,4 @@
+BR2_GLOBAL_PATCH_DIR="$(BR2_EXTERNAL_CVA6_LINUX_PATH)/board/pulp/common/patches $(BR2_EXTERNAL_CVA6_LINUX_PATH)/board/pulp/carfield-cmo/patches $(BR2_EXTERNAL_HERO_LINUX_PATH)/board/pulp/hero-carfield-cmo/patches"
 BR2_PACKAGE_LIBFFI=y
 BR2_PACKAGE_LIBELF=y
 BR2_PACKAGE_LRZSZ=y
