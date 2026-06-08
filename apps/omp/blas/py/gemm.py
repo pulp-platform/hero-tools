@@ -108,7 +108,7 @@ def main():
 
     hero_init()
 
-    os.environ["HERO_USE_IOMMU"] = ""
+    os.environ["HERO_USE_IOMMU"] = "1"
 
     log_columns_host = ["m", "n", "k", "transa", "transb", "dev_time", "host_time"]
     log_columns_device = ["tot", "dma", "issue", "compute"]

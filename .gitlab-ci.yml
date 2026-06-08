@@ -109,11 +109,20 @@ linux:
     #  tar -xzf "images/$sdk_name" -C host
     #  popd
   script:
+    - git submodule update --init --recursive apps/omp/libs/OpenBLAS
     - git submodule update --init --recursive buildroot/pulp-linux
     # Make sure the Makefile points to the proper path
     - make -C buildroot -B output/hero-carfield-cmo
     # For now we need to clean... TODO: relocate instead
     - make -C buildroot/output/hero-carfield-cmo clean all >> ci_logs/linux.log 2> >(tee -a ci_logs/linux.log >&2)
+    # Replace BR2_PACKAGE_LIBHERO_HERO_DEVICE in .config with snitch
+    - sed -i 's/^BR2_PACKAGE_LIBHERO_HERO_DEVICE=.*/BR2_PACKAGE_LIBHERO_HERO_DEVICE="carfield_snitch_cluster"/' buildroot/output/hero-carfield-cmo/.config
+    - make -C buildroot/output/hero-carfield-cmo libhero-rebuild openblas-rebuild
+    # Replace BR2_PACKAGE_LIBHERO_HERO_DEVICE in .config with spatz
+    - sed -i 's/^BR2_PACKAGE_LIBHERO_HERO_DEVICE=.*/BR2_PACKAGE_LIBHERO_HERO_DEVICE="carfield_spatz_cluster"/' buildroot/output/hero-carfield-cmo/.config
+    - make -C buildroot/output/hero-carfield-cmo libhero-rebuild openblas-rebuild
+    # Redo the image
+    - make -C buildroot/output/hero-carfield-cmo all
   artifacts:
     when: always
     expire_in: 1 week

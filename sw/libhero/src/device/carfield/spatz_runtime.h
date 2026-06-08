@@ -24,7 +24,7 @@ static inline void * const get_l1_alloc_base() { return (void *) &l1_alloc_base;
 #define IS_IOMMU(PTR)   (((uint64_t)(PTR)) > 0x80000000 && ((uint64_t)(PTR)) < 0xFFFFFFFF) // TODO: Check if this is correct
 #define IS_ALLOWED(PTR) (IS_L3(PTR) || IS_L2(PTR) || IS_TCDM(PTR) || IS_IOMMU(PTR))
 
-#define ZERO_MEM (uint64_t)0x00000000
+#define ZERO_MEM (uint64_t)0x000dead0
 
 /// Obtain the number of cores in the current cluster.
 static inline pulp_id_t pulp_get_core_count() {
