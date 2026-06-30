@@ -372,12 +372,13 @@ __attribute__((weak)) int hero_iommu_map_virt_to_phys(HeroDev *dev, unsigned siz
 }
 
 #define ZICBOM_BLOCK_SZ 16
+#define CACHE_SIZE 32768
 
 void hero_flush_range(unsigned long base, unsigned long len) {
+  len = len > CACHE_SIZE ? CACHE_SIZE : len;
   unsigned long p = (unsigned long)base & ~(unsigned long)(ZICBOM_BLOCK_SZ - 1);
   unsigned long e = ((unsigned long)base + len + ZICBOM_BLOCK_SZ - 1) &
                 ~(unsigned long)(ZICBOM_BLOCK_SZ - 1);
-
   asm volatile("bgeu %[p], %[e], 2f\n\t"
                "1:\n\t"
                "cbo.flush (%[p])\n\t"
@@ -390,6 +391,7 @@ void hero_flush_range(unsigned long base, unsigned long len) {
 }
 
 void hero_inval_range(unsigned long base, unsigned long len) {
+  len = len > CACHE_SIZE ? CACHE_SIZE : len;
   unsigned long p = (unsigned long)base & ~(unsigned long)(ZICBOM_BLOCK_SZ - 1);
   unsigned long e = ((unsigned long)base + len + ZICBOM_BLOCK_SZ - 1) &
                 ~(unsigned long)(ZICBOM_BLOCK_SZ - 1);
@@ -406,6 +408,7 @@ void hero_inval_range(unsigned long base, unsigned long len) {
 }
 
 void hero_clean_range(unsigned long base, unsigned long len) {
+    len = len > CACHE_SIZE ? CACHE_SIZE : len;
     unsigned long p = (unsigned long)base & ~(unsigned long)(ZICBOM_BLOCK_SZ - 1);
     unsigned long e = ((unsigned long)base + len + ZICBOM_BLOCK_SZ - 1) &
                   ~(unsigned long)(ZICBOM_BLOCK_SZ - 1);
