@@ -1,0 +1,263 @@
+From 1f3d0018857fa4fdcb8035e7eac66c9d7e1182c4 Mon Sep 17 00:00:00 2001
+From: Cyril Koenig <cyril27koenig@gmail.com>
+Date: Tue, 30 Jun 2026 15:25:50 +0200
+Subject: [PATCH] iommu: Add CMO flushes
+
+---
+ drivers/iommu/riscv/Makefile |  3 ++
+ drivers/iommu/riscv/iommu.c  | 68 +++++++++++++++++++++++++++++++++---
+ drivers/iommu/riscv/iommu.h  |  2 ++
+ 3 files changed, 69 insertions(+), 4 deletions(-)
+
+diff --git a/drivers/iommu/riscv/Makefile b/drivers/iommu/riscv/Makefile
+index f54c9ed17..0e25918f2 100644
+--- a/drivers/iommu/riscv/Makefile
++++ b/drivers/iommu/riscv/Makefile
+@@ -1,3 +1,6 @@
+ # SPDX-License-Identifier: GPL-2.0-only
+ obj-$(CONFIG_RISCV_IOMMU) += iommu.o iommu-platform.o
+ obj-$(CONFIG_RISCV_IOMMU_PCI) += iommu-pci.o
++# Zicbom needed for cbo.* in ALT_CMO_OP (non-coherent DMA)
++riscv_iommu_zicbom_march := $(call cc-option,-march=rv64imafdc_zicsr_zifencei_zicbom)
++CFLAGS_iommu.o += $(riscv_iommu_zicbom_march)
+diff --git a/drivers/iommu/riscv/iommu.c b/drivers/iommu/riscv/iommu.c
+index 8a05def77..beb013e7b 100644
+--- a/drivers/iommu/riscv/iommu.c
++++ b/drivers/iommu/riscv/iommu.c
+@@ -20,6 +20,9 @@
+ #include <linux/kernel.h>
+ #include <linux/pci.h>
+ 
++#include <asm/cacheflush.h>
++#include <asm/errata_list.h>
++
+ #include "../iommu-pages.h"
+ #include "iommu-bits.h"
+ #include "iommu.h"
+@@ -51,6 +54,24 @@ struct riscv_iommu_devres {
+ 	int order;
+ };
+ 
++
++/* Cache maintenance for structures shared with the IOMMU on non-coherent systems. */
++static void riscv_iommu_cbo_flush(void *addr, size_t len)
++{
++	if (!len)
++		return;
++
++	ALT_CMO_OP(FLUSH, addr, len, riscv_cbom_block_size);
++}
++
++static void riscv_iommu_cbo_inval(void *addr, size_t len)
++{
++	if (!len)
++		return;
++
++	ALT_CMO_OP(INVAL, addr, len, riscv_cbom_block_size);
++}
++
+ static void riscv_iommu_devres_pages_release(struct device *dev, void *res)
+ {
+ 	struct riscv_iommu_devres *devres = res;
+@@ -160,6 +181,7 @@ static int riscv_iommu_queue_alloc(struct riscv_iommu_device *iommu,
+ 
+ 		queue->phys = pfn_to_phys(FIELD_GET(RISCV_IOMMU_PPN_FIELD, qb));
+ 		queue->base = devm_ioremap(iommu->dev, queue->phys, queue_size);
++		queue->mem = false;
+ 	} else {
+ 		do {
+ 			const size_t queue_size = entry_size << (logsz + 1);
+@@ -168,6 +190,7 @@ static int riscv_iommu_queue_alloc(struct riscv_iommu_device *iommu,
+ 			queue->base = riscv_iommu_get_pages(iommu, order);
+ 			queue->phys = __pa(queue->base);
+ 		} while (!queue->base && logsz-- > 0);
++		queue->mem = !!queue->base;
+ 	}
+ 
+ 	if (!queue->base)
+@@ -384,6 +407,7 @@ static unsigned int riscv_iommu_queue_send(struct riscv_iommu_queue *queue,
+ 	unsigned int head;
+ 	unsigned int tail;
+ 	unsigned long flags;
++	void *entry_addr;
+ 
+ 	/* Do not preempt submission flow. */
+ 	local_irq_save(flags);
+@@ -409,7 +433,8 @@ static unsigned int riscv_iommu_queue_send(struct riscv_iommu_queue *queue,
+ 	}
+ 
+ 	/* 3. Store entry in the ring buffer */
+-	memcpy(queue->base + Q_ITEM(queue, prod) * entry_size, entry, entry_size);
++	entry_addr = queue->base + Q_ITEM(queue, prod) * entry_size;
++	memcpy(entry_addr, entry, entry_size);
+ 
+ 	/* 4. Wait for all previous entries to be ready */
+ 	if (readx_poll_timeout(atomic_read, &queue->tail, tail, prod == tail,
+@@ -421,6 +446,8 @@ static unsigned int riscv_iommu_queue_send(struct riscv_iommu_queue *queue,
+ 	 *    completed and visible before signaling the tail doorbell to fetch
+ 	 *    the next command. 'fence ow, ow'
+ 	 */
++	if (queue->mem)
++		riscv_iommu_cbo_flush(entry_addr, entry_size);
+ 	dma_wmb();
+ 	riscv_iommu_writel(queue->iommu, Q_TAIL(queue), Q_ITEM(queue, prod + 1));
+ 
+@@ -533,8 +560,14 @@ static irqreturn_t riscv_iommu_fltq_process(int irq, void *data)
+ 
+ 	do {
+ 		cnt = riscv_iommu_queue_consume(queue, &idx);
+-		for (len = 0; len < cnt; idx++, len++)
+-			riscv_iommu_fault(iommu, &events[Q_ITEM(queue, idx)]);
++		for (len = 0; len < cnt; idx++, len++) {
++			struct riscv_iommu_fq_record *event;
++
++			event = &events[Q_ITEM(queue, idx)];
++			if (queue->mem)
++				riscv_iommu_cbo_inval(event, sizeof(*event));
++			riscv_iommu_fault(iommu, event);
++		}
+ 		riscv_iommu_queue_release(queue, cnt);
+ 	} while (cnt > 0);
+ 
+@@ -608,6 +641,8 @@ static struct riscv_iommu_dc *riscv_iommu_get_dc(struct riscv_iommu_device *iomm
+ 		 * allocate a new level and populate it.
+ 		 */
+ 		do {
++			u64 *parent = ddtp;
++
+ 			ddt = READ_ONCE(*(unsigned long *)ddtp);
+ 			if (ddt & RISCV_IOMMU_DDTE_V) {
+ 				ddtp = __va(ppn_to_phys(ddt));
+@@ -622,6 +657,10 @@ static struct riscv_iommu_dc *riscv_iommu_get_dc(struct riscv_iommu_device *iomm
+ 			old = cmpxchg_relaxed((unsigned long *)ddtp, ddt, new);
+ 
+ 			if (old == ddt) {
++				if (iommu->ddt_mem) {
++					riscv_iommu_cbo_flush(ptr, PAGE_SIZE);
++					riscv_iommu_cbo_flush(parent, sizeof(u64));
++				}
+ 				ddtp = (u64 *)ptr;
+ 				break;
+ 			}
+@@ -689,16 +728,21 @@ static int riscv_iommu_iodir_alloc(struct riscv_iommu_device *iommu)
+ 						       iommu->ddt_phys, PAGE_SIZE);
+ 		if (iommu->ddt_root)
+ 			memset(iommu->ddt_root, 0, PAGE_SIZE);
++		iommu->ddt_mem = false;
+ 	}
+ 
+ 	if (!iommu->ddt_root) {
+ 		iommu->ddt_root = riscv_iommu_get_pages(iommu, 0);
+ 		iommu->ddt_phys = __pa(iommu->ddt_root);
++		iommu->ddt_mem = !!iommu->ddt_root;
+ 	}
+ 
+ 	if (!iommu->ddt_root)
+ 		return -ENOMEM;
+ 
++	if (iommu->ddt_mem)
++		riscv_iommu_cbo_flush(iommu->ddt_root, PAGE_SIZE);
++
+ 	return 0;
+ }
+ 
+@@ -729,8 +773,11 @@ static int riscv_iommu_iodir_set_mode(struct riscv_iommu_device *iommu,
+ 
+ 	do {
+ 		rq_ddtp = FIELD_PREP(RISCV_IOMMU_DDTP_IOMMU_MODE, rq_mode);
+-		if (rq_mode > RISCV_IOMMU_DDTP_IOMMU_MODE_BARE)
++		if (rq_mode > RISCV_IOMMU_DDTP_IOMMU_MODE_BARE) {
++			if (iommu->ddt_mem)
++				riscv_iommu_cbo_flush(iommu->ddt_root, PAGE_SIZE);
+ 			rq_ddtp |= phys_to_ppn(iommu->ddt_phys);
++		}
+ 
+ 		riscv_iommu_writeq(iommu, RISCV_IOMMU_REG_DDTP, rq_ddtp);
+ 		ddtp = riscv_iommu_read_ddtp(iommu);
+@@ -1017,6 +1064,8 @@ static void riscv_iommu_iodir_update(struct riscv_iommu_device *iommu,
+ 			continue;
+ 
+ 		WRITE_ONCE(dc->tc, tc & ~RISCV_IOMMU_DC_TC_V);
++		if (iommu->ddt_mem)
++			riscv_iommu_cbo_flush(dc, sizeof(*dc));
+ 
+ 		/* Invalidate device context cached values */
+ 		riscv_iommu_cmd_iodir_inval_ddt(&cmd);
+@@ -1040,8 +1089,12 @@ static void riscv_iommu_iodir_update(struct riscv_iommu_device *iommu,
+ 		WRITE_ONCE(dc->fsc, fsc);
+ 		WRITE_ONCE(dc->ta, ta & RISCV_IOMMU_PC_TA_PSCID);
+ 		/* Update device context, write TC.V as the last step. */
++		if (iommu->ddt_mem)
++			riscv_iommu_cbo_flush(dc, sizeof(*dc));
+ 		dma_wmb();
+ 		WRITE_ONCE(dc->tc, tc);
++		if (iommu->ddt_mem)
++			riscv_iommu_cbo_flush(dc, sizeof(*dc));
+ 
+ 		/* Invalidate device context after update */
+ 		riscv_iommu_cmd_iodir_inval_ddt(&cmd);
+@@ -1145,6 +1198,8 @@ static unsigned long *riscv_iommu_pte_alloc(struct riscv_iommu_domain *domain,
+ 				iommu_free_page(addr);
+ 				goto pte_retry;
+ 			}
++			riscv_iommu_cbo_flush(ptr, sizeof(*ptr));
++			riscv_iommu_cbo_flush(addr, PAGE_SIZE);
+ 		}
+ 		ptr = (unsigned long *)pfn_to_virt(__page_val_to_pfn(pte));
+ 	} while (level-- > 0);
+@@ -1207,6 +1262,7 @@ static int riscv_iommu_map_pages(struct iommu_domain *iommu_domain,
+ 		if (cmpxchg_relaxed(ptr, old, pte) != old)
+ 			continue;
+ 
++		riscv_iommu_cbo_flush(ptr, sizeof(*ptr));
+ 		riscv_iommu_pte_free(domain, old, &freelist);
+ 
+ 		size += pgsize;
+@@ -1256,6 +1312,7 @@ static size_t riscv_iommu_unmap_pages(struct iommu_domain *iommu_domain,
+ 		if (cmpxchg_relaxed(ptr, old, 0) != old)
+ 			continue;
+ 
++		riscv_iommu_cbo_flush(ptr, sizeof(*ptr));
+ 		iommu_iotlb_gather_add_page(&domain->domain, gather, iova,
+ 					    pte_size);
+ 
+@@ -1328,6 +1385,7 @@ static int riscv_iommu_attach_paging_domain(struct iommu_domain *iommu_domain,
+ 	if (riscv_iommu_bond_link(domain, dev))
+ 		return -ENOMEM;
+ 
++	riscv_iommu_cbo_flush(domain->pgd_root, PAGE_SIZE);
+ 	riscv_iommu_iodir_update(iommu, dev, fsc, ta);
+ 	riscv_iommu_bond_unlink(info->domain, dev);
+ 	info->domain = domain;
+@@ -1509,6 +1567,8 @@ static struct iommu_device *riscv_iommu_probe_device(struct device *dev)
+ 		if (READ_ONCE(dc->tc) & RISCV_IOMMU_DC_TC_V)
+ 			dev_warn(dev, "already attached to IOMMU device directory\n");
+ 		WRITE_ONCE(dc->tc, tc);
++		if (iommu->ddt_mem)
++			riscv_iommu_cbo_flush(dc, sizeof(*dc));
+ 	}
+ 
+ 	dev_iommu_priv_set(dev, info);
+diff --git a/drivers/iommu/riscv/iommu.h b/drivers/iommu/riscv/iommu.h
+index b1c466454..0e286911c 100644
+--- a/drivers/iommu/riscv/iommu.h
++++ b/drivers/iommu/riscv/iommu.h
+@@ -28,6 +28,7 @@ struct riscv_iommu_queue {
+ 	struct riscv_iommu_device *iommu;	/* iommu device handling the queue when active */
+ 	void *base;				/* ring buffer kernel pointer */
+ 	dma_addr_t phys;			/* ring buffer physical address */
++	bool mem;				/* true if base points to cacheable RAM */
+ 	u16 qbr;				/* base register offset, head and tail reference */
+ 	u16 qcr;				/* control and status register offset */
+ 	u8 qid;					/* queue identifier, same as RISCV_IOMMU_INTR_XX */
+@@ -60,6 +61,7 @@ struct riscv_iommu_device {
+ 	unsigned int ddt_mode;
+ 	dma_addr_t ddt_phys;
+ 	u64 *ddt_root;
++	bool ddt_mem;				/* true if ddt_root points to cacheable RAM */
+ };
+ 
+ int riscv_iommu_init(struct riscv_iommu_device *iommu);
+-- 
+2.31.1
+
