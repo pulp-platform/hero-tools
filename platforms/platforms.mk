@@ -12,7 +12,7 @@ HERO_CARFIELD_SPATZ_ROOT ?= $(HERO_PLATFORMS_DIR)/carfield_spatz
 HERO_CARFIELD_SNITCH_ROOT ?= $(HERO_PLATFORMS_DIR)/carfield_snitch
 HERO_CARFIELD_SAFETY_ROOT ?= $(HERO_PLATFORMS_DIR)/carfield_safety
 
-HERO_CARFIELD_SPATZ_GIT_REF ?= ck/hero-ci/spatz-cmo
+HERO_CARFIELD_SPATZ_GIT_REF ?= ck/hero-ci/spatz-cmo-iommu
 
 HERO_ARTIFACTS_ROOT_carfield_safety-bit := $(HERO_ARTIFACTS_ROOT)/carfield_safety_bit
 HERO_ARTIFACTS_ROOT_carfield_spatz-bit  := $(HERO_ARTIFACTS_ROOT)/carfield_spatz_bit
