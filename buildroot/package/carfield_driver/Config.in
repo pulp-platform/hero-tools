@@ -1,0 +1,5 @@
+config BR2_PACKAGE_CARFIELD_DRIVER
+	bool "carfield driver"
+	depends on BR2_LINUX_KERNEL
+	help
+	  Out-of-tree kernel driver for the Carfield platform.

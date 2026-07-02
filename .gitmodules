@@ -19,3 +19,6 @@
 [submodule "apps/omp/libs/pytorch"]
 	path = apps/omp/libs/pytorch
 	url = git@iis-git.ee.ethz.ch:hero/pytorch.git
+[submodule "buildroot/pulp-linux"]
+	path = buildroot/pulp-linux
+	url = git@github.com:pulp-platform/pulp-linux.git

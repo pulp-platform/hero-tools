@@ -24,42 +24,39 @@ include $(HERO_ARTIFACTS_DIR)/artifacts.mk
 include $(HERO_PLATFORMS_DIR)/platforms.mk
 
 ############
-# CVA6 SDK #
+# Linux    #
 ############
 
-HERO_CVA6_SDK_DIR := $(HERO_ROOT)/cva6-sdk
-
-# Outputs of cva6-sdk/buildroot
-HERO_BR_OUTPUT_DIR := $(realpath $(HERO_CVA6_SDK_DIR)/buildroot/output/)
+HERO_BR_OUTPUT_DIR := $(HERO_ROOT)/buildroot/output/hero-carfield-cmo
 HERO_LINUX_CROSS_COMPILE := $(HERO_BR_OUTPUT_DIR)/host/bin/riscv64-buildroot-linux-gnu-
-HERO_KERNEL_DIR    := $(HERO_BR_OUTPUT_DIR)/build/linux-6.1.22
 
-HERO_ARTIFACTS_ROOT_tc-gcc := $(HERO_ARTIFACTS_ROOT)/tc_gcc
-HERO_ARTIFACTS_DATA_tc-gcc := $(HERO_BR_OUTPUT_DIR)/host
-HERO_ARTIFACTS_VARS_tc-gcc := $(CC) $(CXX)
-HERO_ARTIFACTS_FILES_tc-gcc := $(HERO_CVA6_SDK_DIR)/configs/buildroot64_defconfig
+HERO_ARTIFACTS_ROOT_tc-gcc :=
+HERO_ARTIFACTS_DATA_tc-gcc :=
+HERO_ARTIFACTS_VARS_tc-gcc :=
+HERO_ARTIFACTS_FILES_tc-gcc :=
 
 # Cross compiler *Linux* gcc toolchain
-$(HERO_LINUX_CROSS_COMPILE)gcc:
-	make -C $(HERO_CVA6_SDK_DIR) all
+$(HERO_BR_OUTPUT_DIR):
+	make -C $(HERO_ROOT)/buildroot $@
 
-# Compile linux image and device driver, quirk for Occamy
-$(HERO_CVA6_SDK_DIR)/install64/vmlinux: | $(HERO_OCCAMY_ROOT)/Bender.yml
-	make -C $(HERO_CVA6_SDK_DIR) all
-	make -C $(HERO_CVA6_SDK_DIR) images
+$(HERO_LINUX_CROSS_COMPILE)gcc: | $(HERO_BR_OUTPUT_DIR)
+	make -C $(HERO_BR_OUTPUT_DIR) toolchain
+
+# Compile linux image (needs LLVM to embed LibHero in it)
+$(HERO_BR_OUTPUT_DIR)/images/uImage: | $(HERO_INSTALL)/bin/clang
+	make -C $(HERO_BR_OUTPUT_DIR) all
 
 hero-tc-gcc: $(HERO_LINUX_CROSS_COMPILE)gcc
 
-hero-tc-gcc-relocate:
-	cp $(HERO_CVA6_SDK_DIR)/buildroot/support/misc/relocate-sdk.sh $(HERO_BR_OUTPUT_DIR)/host
-	cd $(HERO_BR_OUTPUT_DIR)/host && cp ../../support/misc/relocate-sdk.sh . && ./relocate-sdk.sh
+hero-tc-gcc-sdk:
+	make -C $(HERO_BR_OUTPUT_DIR) sdk
 
-hero-tc-gcc-artifacts: hero-load-artifacts-tc-gcc $(HERO_LINUX_CROSS_COMPILE)gcc hero-save-artifacts-tc-gcc hero-tc-gcc-relocate
+hero-tc-gcc-artifacts: hero-load-artifacts-tc-gcc $(HERO_LINUX_CROSS_COMPILE)gcc hero-save-artifacts-tc-gcc
 
 hero-cva6-sdk-clean:
 	make -C $(HERO_CVA6_SDK_DIR) clean
 
-hero-cva6-sdk-all: $(HERO_LINUX_CROSS_COMPILE)gcc $(HERO_CVA6_SDK_DIR)/install64/vmlinux
+hero-pulp-linux-all: $(HERO_BR_OUTPUT_DIR)/images/uImage
 
 ########
 # LLVM #
