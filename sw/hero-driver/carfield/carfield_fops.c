@@ -76,6 +76,11 @@ static int card_open(struct inode *inode, struct file *filp) {
     cardev_data = container_of(inode->i_cdev, struct cardev_private_data, cdev);
     filp->private_data = cardev_data;
     ret = check_permission(PDATA_PERM, filp->f_mode);
+    uint64_t csrval;
+    asm volatile("csrr %0, senvcfg" : "=r"(csrval));
+    csrval = csrval | 0x70;
+    asm volatile("csrw  senvcfg, %0\n" : : "r"(csrval));
+    pr_info("senvcfg: %llx\n", csrval);
     return ret;
 }
 

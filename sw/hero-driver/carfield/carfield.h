@@ -84,5 +84,5 @@ extern struct file_operations card_fops;
 
 #define ISOLATE_BEGIN_OFFSET 15 * 4
 #define ISOLATE_END_OFFSET 20 * 4
-#define CARFIELD_GPIO_N_IRQS 4
-#define CARFIELD_GPIO_FIRST_IRQ 19
+#define CARFIELD_GPIO_N_IRQS 6
+#define CARFIELD_GPIO_FIRST_IRQ 20

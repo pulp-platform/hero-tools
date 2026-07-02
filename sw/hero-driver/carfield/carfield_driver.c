@@ -40,25 +40,28 @@ struct cardrv_private_data cardrv_data;
 
 // Handle GPIO interrupts to clear the GPIO register
 // (Note: other drivers, as ethernet, might handle the same irq)
-int already_entered[64];
 static irqreturn_t carfield_handle_irq(int irq, void *_pdev) {
     struct platform_device *pdev = _pdev;
     struct cardev_private_data *dev_data = dev_get_drvdata(&pdev->dev);
     struct irq_desc *desc = irq_data_to_desc(irq_get_irq_data(irq));
-    uint32_t old;
-    if (!already_entered[irq]) {
-        already_entered[irq] = 1;
-        return IRQ_NONE;
-    }
+    int hw_irq;
+    uint32_t bit, status;
+
     if (!desc) {
         pr_err("Could not get hw irq for %i\n", irq);
+        return IRQ_NONE;
     }
-    int hw_irq = desc->irq_data.hwirq;
-    old = ioread32(dev_data->gpio_mem.vbase + 0x00);
-    iowrite32(BIT(hw_irq - CARFIELD_GPIO_FIRST_IRQ),
-              dev_data->gpio_mem.vbase + 0x00);
 
-    already_entered[irq] = 0;
+    hw_irq = desc->irq_data.hwirq;
+    bit = BIT(hw_irq - CARFIELD_GPIO_FIRST_IRQ);
+    status = ioread32(dev_data->gpio_mem.vbase + 0x10);
+
+    // If the bit is still set in GPIO input, let the Ethernet driver handle it
+    if (status & bit)
+        return IRQ_NONE;
+
+    // If not, the Ethernet driver cleared it, so we can clear the GPIO register too
+    iowrite32(bit, dev_data->gpio_mem.vbase + 0x00);
     return IRQ_HANDLED;
 }
 
@@ -345,7 +348,6 @@ static int card_platform_driver_probe(struct platform_device *pdev) {
 static void card_platform_driver_remove(struct platform_device *pdev) {
     struct cardev_private_data *dev_data = dev_get_drvdata(&pdev->dev);
     struct device *spatz_dev;
-    // int ret;
 
     // ret = iommu_unmap(dev_data->iommu_domain, dev_data->l2_intl_0_mem.pbase,
     //                   dev_data->l2_intl_0_mem.size);
@@ -384,6 +386,7 @@ static void card_platform_driver_remove(struct platform_device *pdev) {
     cardrv_data.total_devices--;
 
     pr_debug("A device is removed \n");
+
 }
 
 static const struct of_device_id carfield_of_match[] = {
