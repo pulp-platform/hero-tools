@@ -1,0 +1,24 @@
+config BR2_PACKAGE_LIBHERO
+	bool "libhero and libomptarget runtime libraries"
+	depends on BR2_TOOLCHAIN_BUILDROOT_CXX
+	depends on BR2_PACKAGE_LIBFFI
+	depends on BR2_PACKAGE_ELFUTILS
+	help
+	  Build and install libllvm, libomp and libhero from $HERO_ROOT/sw.
+	  This requires to build Hero Clang beforehand.
+
+if BR2_PACKAGE_LIBHERO
+
+config BR2_PACKAGE_LIBHERO_HERO_HOST
+	string "HERO host platform"
+	default "cva6"
+	help
+	  Host platform passed to the libhero and libomp build.
+
+config BR2_PACKAGE_LIBHERO_HERO_DEVICE
+	string "HERO device"
+	default "carfield_spatz_cluster"
+	help
+	  Device passed to the libhero and libomp build.
+
+endif

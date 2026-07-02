@@ -8,10 +8,10 @@
 #include <sys/fcntl.h>
 #include <time.h>
 
-#include "libhero/debug.h"
-#include "libhero/hero_api.h"
-#include "libhero/io.h"
-#include "libhero/ringbuf.h"
+#include "libhero/host/debug.h"
+#include "libhero/host/hero_api.h"
+#include "libhero/host/io.h"
+#include "libhero/host/ringbuf.h"
 
 int libhero_log_level = LOG_MAX;
 int device_fd;
@@ -44,7 +44,7 @@ static void sub_timespec(struct timespec t1, struct timespec t2, struct timespec
     }
 }
 
-void hero_add_timestamp(char str_info[32], char str_func[32], int add_to_ftrace) {
+void hero_add_timestamp(const char str_info[32], const char str_func[32], int add_to_ftrace) {
     if (hero_num_timestamps >= MAX_TIMESTAMPS) {
         printf("%s : Max timestamps\n\r", __func__);
         return;
@@ -146,6 +146,13 @@ int hero_dev_alloc_mboxes(HeroDev *dev) {
     rb_init(dev->mboxes.h2a_mbox, 16, sizeof(uint32_t));
     rb_init(dev->mboxes.rb_mbox, 16, sizeof(uint32_t));
 
+    hero_flush_range(dev->mboxes.a2h_mbox->data_v, dev->mboxes.a2h_mbox->size * dev->mboxes.a2h_mbox->element_size);
+    hero_flush_range(dev->mboxes.a2h_mbox, sizeof(dev->mboxes.a2h_mbox));
+    hero_flush_range(dev->mboxes.h2a_mbox->data_v, dev->mboxes.h2a_mbox->size * dev->mboxes.h2a_mbox->element_size);
+    hero_flush_range(dev->mboxes.h2a_mbox, sizeof(dev->mboxes.h2a_mbox));
+    hero_flush_range(dev->mboxes.rb_mbox->data_v, dev->mboxes.rb_mbox->size * dev->mboxes.rb_mbox->element_size);
+    hero_flush_range(dev->mboxes.rb_mbox, sizeof(dev->mboxes.rb_mbox));
+
     return 0;
 }
 
@@ -171,7 +178,9 @@ int hero_dev_mbox_read(const HeroDev *dev, uint32_t *buffer, size_t n_words) {
         do {
         // If this region is cached and no cache coherency, need a fence
 #ifndef HOST_COHERENT_IO
-            asm volatile ("fence");
+            hero_inval_range(dev->mboxes.a2h_mbox->data_v, dev->mboxes.a2h_mbox->size * dev->mboxes.a2h_mbox->element_size);
+            hero_inval_range(&dev->mboxes.a2h_mbox->head, sizeof(dev->mboxes.a2h_mbox->head));
+            // asm volatile ("fence");
 #endif
             ret = rb_host_get(dev->mboxes.a2h_mbox, &buffer[n_words]);
             if (ret) {
@@ -181,7 +190,11 @@ int hero_dev_mbox_read(const HeroDev *dev, uint32_t *buffer, size_t n_words) {
                 for(int i = 0; i < HOST_MBOX_CYCLES; i++) {
                     asm volatile ("nop");
                 }
-            }
+            } else {
+#ifndef HOST_COHERENT_IO
+                hero_flush_range(&dev->mboxes.a2h_mbox->tail, sizeof(dev->mboxes.a2h_mbox->tail));
+#endif
+            }    
         } while (ret);
     }
 
@@ -194,7 +207,8 @@ int hero_dev_mbox_write(HeroDev *dev, uint32_t word) {
     do {
         // If this region is cached and no cache coherency, need a fence
 #ifndef HOST_COHERENT_IO
-            asm volatile ("fence");
+        //asm volatile ("fence");
+        hero_inval_range(&dev->mboxes.h2a_mbox->tail, sizeof(dev->mboxes.h2a_mbox->tail));
 #endif
         ret = rb_host_put(dev->mboxes.h2a_mbox, &word);
         if (ret) {
@@ -206,6 +220,11 @@ int hero_dev_mbox_write(HeroDev *dev, uint32_t word) {
             }
         }
     } while (ret);
+#ifndef HOST_COHERENT_IO
+        // asm volatile ("fence");
+        hero_flush_range(dev->mboxes.h2a_mbox->data_v, dev->mboxes.h2a_mbox->size * dev->mboxes.h2a_mbox->element_size);
+        hero_flush_range(&dev->mboxes.h2a_mbox->head, sizeof(dev->mboxes.h2a_mbox->head));
+#endif
     
     return ret;
 }
@@ -351,3 +370,54 @@ __attribute__((weak)) int hero_iommu_map_virt_to_phys(HeroDev *dev, unsigned siz
     pr_warn("%s unimplemented\n", __func__);
     return 0;
 }
+
+#define ZICBOM_BLOCK_SZ 16
+
+void hero_flush_range(unsigned long base, unsigned long len) {
+  unsigned long p = (unsigned long)base & ~(unsigned long)(ZICBOM_BLOCK_SZ - 1);
+  unsigned long e = ((unsigned long)base + len + ZICBOM_BLOCK_SZ - 1) &
+                ~(unsigned long)(ZICBOM_BLOCK_SZ - 1);
+
+  asm volatile("bgeu %[p], %[e], 2f\n\t"
+               "1:\n\t"
+               "cbo.flush (%[p])\n\t"
+               "addi %[p], %[p], %[step]\n\t"
+               "bltu %[p], %[e], 1b\n"
+               "2:"
+               : [p] "+&r"(p)
+               : [e] "r"(e), [step] "I"(ZICBOM_BLOCK_SZ)
+               : "memory");
+}
+
+void hero_inval_range(unsigned long base, unsigned long len) {
+  unsigned long p = (unsigned long)base & ~(unsigned long)(ZICBOM_BLOCK_SZ - 1);
+  unsigned long e = ((unsigned long)base + len + ZICBOM_BLOCK_SZ - 1) &
+                ~(unsigned long)(ZICBOM_BLOCK_SZ - 1);
+
+  asm volatile("bgeu %[p], %[e], 2f\n\t"
+               "1:\n\t"
+               "cbo.inval (%[p])\n\t"
+               "addi %[p], %[p], %[step]\n\t"
+               "bltu %[p], %[e], 1b\n"
+               "2:"
+               : [p] "+&r"(p)
+               : [e] "r"(e), [step] "I"(ZICBOM_BLOCK_SZ)
+               : "memory");
+}
+
+void hero_clean_range(unsigned long base, unsigned long len) {
+    unsigned long p = (unsigned long)base & ~(unsigned long)(ZICBOM_BLOCK_SZ - 1);
+    unsigned long e = ((unsigned long)base + len + ZICBOM_BLOCK_SZ - 1) &
+                  ~(unsigned long)(ZICBOM_BLOCK_SZ - 1);
+  
+    asm volatile("bgeu %[p], %[e], 2f\n\t"
+                 "1:\n\t"
+                 "cbo.clean (%[p])\n\t"
+                 "addi %[p], %[p], %[step]\n\t"
+                 "bltu %[p], %[e], 1b\n"
+                 "2:"
+                 : [p] "+&r"(p)
+                 : [e] "r"(e), [step] "I"(ZICBOM_BLOCK_SZ)
+                 : "memory");
+  }
+  

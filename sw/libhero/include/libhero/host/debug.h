@@ -15,7 +15,7 @@
 ///// TIMING  //////
 ////////////////////
 
-void hero_add_timestamp(char str_info[32], char str_func[32], int add_to_trace);
+void hero_add_timestamp(const char str_info[32], const char str_func[32], int add_to_trace);
 void hero_print_timestamp();
 void hero_clear_timestamps();
 void hero_print_perf_device_cycles();
@@ -27,7 +27,7 @@ struct PerfCyclesDev* get_hero_perf_cycles_dev();
 // Statically allocate timestamps for timing
 #define MAX_TIMESTAMPS 1024
 // 0 = CSR cycle ; 1 = linux cputime
-#define HERO_TIMESTAMP_MODE 1
+#define HERO_TIMESTAMP_MODE 0
 #define NS_PER_SECOND 1000000000
 
 struct hero_timestamp {

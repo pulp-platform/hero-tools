@@ -39,8 +39,10 @@ LLVM_COMPILE_FLAGS_sg2042:= \
        -DLIBOMPTARGET_DEP_LIBFFI_INCLUDE_DIRS='/usr/include'
 
 LLVM_COMPILE_FLAGS_cva6:= \
-       -DLIBOMPTARGET_DEP_LIBFFI_LIBRARIES='$(RISCV)/riscv64-buildroot-linux-gnu/sysroot/usr/lib/' \
-       -DLIBOMPTARGET_DEP_LIBFFI_INCLUDE_DIRS='$(RISCV)/riscv64-buildroot-linux-gnu/sysroot/usr/include'
+       -DLIBOMPTARGET_DEP_LIBFFI_LIBRARIES='$(RISCV)/riscv64-buildroot-linux-gnu/sysroot/usr/lib/libffi.so' \
+       -DLIBOMPTARGET_DEP_LIBFFI_INCLUDE_DIRS='$(RISCV)/riscv64-buildroot-linux-gnu/sysroot/usr/include' \
+       -DLIBOMPTARGET_DEP_LIBELF_LIBRARIES='$(RISCV)/riscv64-buildroot-linux-gnu/sysroot/usr/lib/libelf.so' \
+       -DLIBOMPTARGET_DEP_LIBELF_INCLUDE_DIRS='$(RISCV)/riscv64-buildroot-linux-gnu/sysroot/usr/include' \
 
 LLVM_COMPILE_FLAGS := \
 LLVM_COMPILE_FLAGS= \

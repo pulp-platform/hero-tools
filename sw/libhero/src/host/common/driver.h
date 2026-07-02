@@ -9,8 +9,8 @@
 #include <stdint.h>
 #include <sys/ioctl.h>
 
-#include "libhero/debug.h"
-#include "libhero/utils.h"
+#include "libhero/host/debug.h"
+#include "libhero/host/utils.h"
 
 // The device driver file
 extern int device_fd;

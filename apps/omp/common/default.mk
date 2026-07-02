@@ -15,8 +15,8 @@ CRTS          += $(foreach crt,crtbegin.o crti.o crtend.o crtn.o,/usr/lib/gcc/ri
 CRTS          += /usr/lib64/crt1.o
 
 else
-BR_OUTPUT_DIR ?= $(realpath $(CVA6_SDK)/buildroot/output/)
-RISCV          = $(BR_OUTPUT_DIR)/host
+HERO_BR_OUTPUT ?= $(realpath $(CVA6_SDK)/buildroot/output/)
+RISCV          = $(HERO_BR_OUTPUT)/host
 RV64_SYSROOT   = $(RISCV)/riscv64-buildroot-linux-gnu/sysroot
 endif
 # Makefile hacks
@@ -137,7 +137,7 @@ $(EXE): $(COBJS_BUNDLED) $(COBJS_HOST)
 # Objdump
 $(EXE).dis: $(EXE)
 	@echo "OBJDUMP <= $<"
-	@$(HOST_OBJDUMP) -d $^ > $@
+	@$(HOST_OBJDUMP) -S $^ > $@
 
 %.dev.dis: %
 	echo "OBJDUMP (device) <= $<"

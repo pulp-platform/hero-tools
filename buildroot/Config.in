@@ -1,1 +1,2 @@
 source "$BR2_EXTERNAL_HERO_LINUX_PATH/package/carfield_driver/Config.in"
+source "$BR2_EXTERNAL_HERO_LINUX_PATH/package/libhero/Config.in"

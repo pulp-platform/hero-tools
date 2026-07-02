@@ -52,20 +52,10 @@ inline static __attribute__((used)) int hero_store_uint8_noblock(const uint64_t 
  **************************************************************************************************/
 
 #ifdef __HERO_DEV
-// #include <snrt.h>
-#else
-#define snrt_printf(...)
-#endif
-
-#ifdef __HERO_DEV
 
 #pragma clang diagnostic push
 // NOTE: Clang currently incorrectly labels casts from integers to device pointers as being of different size
 #pragma clang diagnostic ignored "-Wint-to-pointer-cast"
-
-#include <stdbool.h>
-#include <stdio.h>
-#include <stdlib.h> // abort()
 
 inline static uint32_t __upper32(const uint64_t dw)
 {

@@ -36,7 +36,7 @@
 #define CARFIELD_MBOX_HOST_2_SPATZ_0_INT_SND_EN   0x20c
 #define CARFIELD_MBOX_HOST_2_SPATZ_0_INT_RCV_CLR  0x248
 #define CARFIELD_MBOX_HOST_2_SPATZ_0_LETTER_0     0x280
-#define CARFIELD_MBOX_HOST_2_SPATZ_0_LETTER_1     0x28C
+#define CARFIELD_MBOX_HOST_2_SPATZ_0_LETTER_1     0x284
 
 #define CARFIELD_MBOX_HOST_2_SPATZ_1_INT_SND_STAT 0x300
 #define CARFIELD_MBOX_HOST_2_SPATZ_1_INT_SND_SET  0x304
@@ -44,7 +44,7 @@
 #define CARFIELD_MBOX_HOST_2_SPATZ_1_INT_SND_EN   0x30c
 #define CARFIELD_MBOX_HOST_2_SPATZ_1_INT_RCV_CLR  0x348
 #define CARFIELD_MBOX_HOST_2_SPATZ_1_LETTER_0     0x380
-#define CARFIELD_MBOX_HOST_2_SPATZ_1_LETTER_1     0x38C
+#define CARFIELD_MBOX_HOST_2_SPATZ_1_LETTER_1     0x384
 
 
 // The virtual addresses of the hardware
@@ -55,6 +55,7 @@ volatile void* chs_idma;
 volatile void* car_safety_island;
 volatile void* car_spatz_cluster;
 volatile void* car_l2_intl_0;
+volatile size_t car_l2_size;
 volatile void* car_l2_cont_0;
 volatile void* car_l2_intl_1;
 volatile void* car_l2_cont_1;

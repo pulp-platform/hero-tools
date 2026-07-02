@@ -17,64 +17,86 @@ CROSS_COMPILE ?=
 CC      := $(CROSS_COMPILE)gcc
 AR      := $(CROSS_COMPILE)ar
 OBJDUMP := $(CROSS_COMPILE)objdump
+DEVICE_CC := $(HERO_INSTALL)/bin/clang
+
+#
+# Host library
+#
 
 # Host specific variables
-CFLAGS_cva6   := -DHOST_MBOX_CYCLES=50
-CFLAGS_sg2042 := -DHOST_COHERENT_IO -DHOST_MBOX_CYCLES="(1*2000000000/25000000)"
+CFLAGS_HOST_cva6   := -DHOST_MBOX_CYCLES=50
+CFLAGS_HOST_sg2042 := -DHOST_COHERENT_IO -DHOST_MBOX_CYCLES="(1*2000000000/25000000)"
 
 # Device specific variables
-CFLAGS_carfield_safety_island := -I src/carfield -I $(HERO_ROOT)/sw/hero-driver/carfield
-SRCS_carfield_safety_island   := src/carfield/safety_island.c
+CFLAGS_HOST_carfield_safety_island := -I src/host/carfield -I $(HERO_ROOT)/sw/hero-driver/carfield
+SRCS_HOST_carfield_safety_island   := src/host/carfield/safety_island.c
 
-CFLAGS_carfield_spatz_cluster := -I src/carfield -I $(HERO_ROOT)/sw/hero-driver/carfield -DDEVICE_IOMMU
-SRCS_carfield_spatz_cluster   := src/carfield/spatz_cluster.c
+CFLAGS_HOST_carfield_spatz_cluster := -I src/host/carfield -I $(HERO_ROOT)/sw/hero-driver/carfield -DDEVICE_IOMMU
+SRCS_HOST_carfield_spatz_cluster   := src/host/carfield/spatz_cluster.c
 
-CFLAGS_carfield_snitch_cluster := -I src/carfield -I $(HERO_ROOT)/sw/hero-driver/carfield -DDEVICE_IOMMU
-SRCS_carfield_snitch_cluster   := src/carfield/snitch_cluster.c
+CFLAGS_HOST_carfield_snitch_cluster := -I src/host/carfield -I $(HERO_ROOT)/sw/hero-driver/carfield -DDEVICE_IOMMU
+SRCS_HOST_carfield_snitch_cluster   := src/host/carfield/snitch_cluster.c
 
-CFLAGS_occamy_snitch_cluster := -I src/occamy -I $(HERO_ROOT)/sw/hero-driver/occamy
-SRCS_occamy_snitch_cluster   := src/occamy/snitch_cluster.c
+CFLAGS_HOST_occamy_snitch_cluster := -I src/host/occamy -I $(HERO_ROOT)/sw/hero-driver/occamy
+SRCS_HOST_occamy_snitch_cluster   := src/host/occamy/snitch_cluster.c
 
 # Final variables
-CFLAGS := $(CFLAGS_$(HERO_HOST)) $(CFLAGS_$(HERO_DEVICE))
+CFLAGS_HOST := $(CFLAGS_HOST_$(HERO_HOST)) $(CFLAGS_HOST_$(HERO_DEVICE))
+CFLAGS_HOST += -Wall -O3 -g -fPIC -march=rv64gc_zicbom_zifencei
+CFLAGS_HOST += -Iinclude -Isrc -Ivendor/o1heap/o1heap
 
-# Normal CFLAGS
-CFLAGS += -Wall -O3 -g -fPIC
-CFLAGS += -Iinclude -Isrc/common -Ivendor/o1heap/o1heap
+SRCS_HOST   := src/host/common/hero_api.c vendor/o1heap/o1heap/o1heap.c $(SRCS_HOST_$(HERO_DEVICE))
+OBJS_HOST   := $(SRCS_HOST:%.c=%.o)
 
-SRCS   := $(SRCS_$(HERO_DEVICE)) src/common/hero_api.c vendor/o1heap/o1heap/o1heap.c
-OBJS   := $(SRCS:%.c=%.o)
+src/host/%.o : src/host/%.c
+	$(CC) $(CFLAGS_HOST) $^ -c -o $@
 
-INSTALL_DIR := lib
+lib/libhero_$(HERO_DEVICE).so: $(OBJS_HOST) | check_platform
+	mkdir -p lib
+	$(CC) $(CFLAGS) -shared -o $@ $^
+
+lib/libhero_$(HERO_DEVICE).a: $(OBJS_HOST) | check_platform
+	mkdir -p lib
+	$(AR) rvs -o $@ $^
+
+#
+# Device library
+#
+
+CFLAGS_DEVICE_carfield_spatz_cluster := -march=rv32imafdvzfh_xdma -mabi=ilp32d --sysroot=$(HERO_INSTALL)/rv32imafdvzfh-ilp32d/riscv32-unknown-elf -I src/device/carfield
+SRCS_DEVICE_carfield_spatz_cluster   := src/device/carfield/spatz_crt0.S
+
+CFLAGS_DEVICE := $(CFLAGS_DEVICE_$(HERO_DEVICE))
+CFLAGS_DEVICE += -Wall -O3 -fPIC -std=gnu11
+CFLAGS_DEVICE += -Iinclude -Isrc/device -Iinclude/libhero/device
+
+SRCS_DEVICE := src/device/omptarget.c src/device/printf.c src/device/sw_mailbox.c $(SRCS_DEVICE_$(HERO_DEVICE))
+OBJS_DEVICE := $(addsuffix .o,$(basename $(SRCS_DEVICE)))
+
+src/device/%.o : src/device/%.c
+	$(DEVICE_CC) $(CFLAGS_DEVICE) $^ -c -o $@
+
+src/device/%.o : src/device/%.S
+	$(DEVICE_CC) $(CFLAGS_DEVICE) $^ -c -o $@
+
+libdev/libhero_$(HERO_DEVICE).a: $(OBJS_DEVICE) | check_platform
+	mkdir -p libdev
+	$(AR) rvs -o $@ $^
 
 # Outputs
-all: $(INSTALL_DIR)/libhero_$(HERO_DEVICE).so $(INSTALL_DIR)/libhero_$(HERO_DEVICE).a $(INSTALL_DIR)/libhero_$(HERO_DEVICE).dump
-
-%.o : %.c
-	$(CC) $(CFLAGS) $^ -c -o $@
-	$(CC) $(CFLAGS) $^ -MM -c > $*.d
+all: lib/libhero_$(HERO_DEVICE).so lib/libhero_$(HERO_DEVICE).a lib/libhero_$(HERO_DEVICE).dump libdev/libhero_$(HERO_DEVICE).a libdev/libhero_$(HERO_DEVICE).dump
 
 %.dump : %.a
 	$(OBJDUMP) -S $^ > $@
 
-%.so: $(OBJS) | check_platform $(INSTALL_DIR)
-	$(CC) $(CFLAGS) -shared -o $@ $^
-
-%.a: $(OBJS) | check_platform $(INSTALL_DIR)
-	$(AR) rvs -o $@ $^
-
-$(INSTALL_DIR):
-	mkdir -p $@
-
 check_platform:
-	@if [[ -z "$(subst ",\",$(CFLAGS_$(HERO_HOST)))" ]]; then echo "Incorrect HERO_HOST selected"; exit 1; fi
-	@if [[ -z "$(subst ",\",$(CFLAGS_$(HERO_DEVICE)))" ]]; then echo "Incorrect HERO_DEVICE selected"; exit 1; fi
-	
-
-.PHONY: clean check_platform
+	@if [[ -z "$(subst ",\",$(CFLAGS_HOST_$(HERO_HOST)))" ]]; then echo "Incorrect HERO_HOST selected"; exit 1; fi
+	@if [[ -z "$(subst ",\",$(CFLAGS_HOST_$(HERO_DEVICE)))" ]]; then echo "Incorrect HERO_DEVICE selected"; exit 1; fi
 
 clean:
 	find . -name "*.o" -delete
 	find . -name "*.d" -delete
 	find . -name "*.so" -delete
 	find . -name "*.a" -delete
+
+.PHONY: clean check_platform

@@ -18,8 +18,8 @@
 #include <sys/mman.h>  // for mmap
 #include <unistd.h>    // for usleep, access
 
-#include "libhero/ringbuf.h"
-#include "libhero/debug.h"
+#include "libhero/host/ringbuf.h"
+#include "libhero/host/debug.h"
 
 ////////////////////
 ///// OMP API //////
@@ -335,5 +335,8 @@ void hero_dev_l2_free(HeroDev *dev, uintptr_t v_addr, uintptr_t p_addr);
  */
 int hero_dev_dma_xfer(const HeroDev *dev, uintptr_t addr_l3,
                       uintptr_t addr_pulp, size_t size_b, int host_read);
+
+void hero_flush_range(unsigned long base, unsigned long len);
+void hero_inval_range(unsigned long base, unsigned long len);
 
 //!@}

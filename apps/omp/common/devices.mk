@@ -66,14 +66,11 @@ CFLAGS   += -hero$(NUM_DEVICES)-march=rv32imafdvzfh_xdma
 LDFLAGS  += -hero$(NUM_DEVICES)-L$(HERO_INSTALL)/lib/clang/15.0.0/rv32imafdvzfh-ilp32d/lib/
 LDFLAGS  += -hero$(NUM_DEVICES)-lclang_rt.builtins-riscv32
 # Runtime
-CFLAGS   += -hero$(NUM_DEVICES)-I$(CARFIELD_ROOT)/spatz/sw/snRuntime/include
-CFLAGS   += -hero$(NUM_DEVICES)-I$(CARFIELD_ROOT)/spatz/sw/snRuntime/vendor
-CFLAGS   += -hero$(NUM_DEVICES)-I$(CARFIELD_ROOT)/spatz/sw/snRuntime/vendor/riscv-opcodes
-LDFLAGS  += -hero$(NUM_DEVICES)-T$(CARFIELD_ROOT)/spatz/hw/system/spatz_cluster/sw/build/snRuntime/common.ld
-LDFLAGS  += -hero$(NUM_DEVICES)-L$(CARFIELD_ROOT)/spatz/hw/system/spatz_cluster/sw/build/snRuntime
-LDFLAGS  += -hero$(NUM_DEVICES)-L$(CARFIELD_ROOT)/spatz/hw/system/spatz_cluster/sw/build/spatzBenchmarks
-LDFLAGS  += -hero$(NUM_DEVICES)-lsnRuntime-cluster
-LDFLAGS  += -hero$(NUM_DEVICES)-lomptarget
+CFLAGS   += -hero$(NUM_DEVICES)-I$(HERO_ROOT)/sw/libhero/include
+CFLAGS   += -hero$(NUM_DEVICES)-I$(HERO_ROOT)/sw/libhero/src/device
+LDFLAGS  += -hero$(NUM_DEVICES)-T$(HERO_ROOT)/sw/libhero/src/device/carfield/spatz.ld
+LDFLAGS  += -hero$(NUM_DEVICES)-L$(HERO_ROOT)/sw/libhero/libdev
+LDFLAGS  += -hero$(NUM_DEVICES)-lhero_carfield_spatz_cluster
 # Host flags
 LDFLAGS  += -lhero_carfield_spatz_cluster
 
