@@ -22,11 +22,11 @@ $(HERO_ARTIFACTS_DIR)/.generated_env_%: FORCE
 	@echo "Sensitivity variables for target: $*" > $@
 	@echo $(HERO_ARTIFACTS_VARS_$*) >> $@
 	@echo "Sensitivity folder for target: $*" >> $@
-	@sha256sum $(HERO_ARTIFACTS_FILES_$*) | awk '{print $$1}' >> $@
+	[ -z "$(HERO_ARTIFACTS_FILES_$*)" ] || { sha256sum $(HERO_ARTIFACTS_FILES_$*) | awk '{print $$1}' >> $@; exit $${PIPESTATUS[0]}; }
 .PRECIOUS: $(HERO_ARTIFACTS_DIR)/.generated_env_%
 
 # Hash sensitivity list
-$(HERO_ARTIFACTS_DIR)/.generated_sha256_%: $(HERO_ARTIFACTS_DIR)/.generated_env_%
+$(HERO_ARTIFACTS_DIR)/.generated_sha256_%: $(HERO_ARTIFACTS_DIR)/.generated_env_% FORCE
 	@sha256sum $< | awk '{print $$1}' > $@
 .PRECIOUS: $(HERO_ARTIFACTS_DIR)/.generated_sha256_%
 
@@ -57,6 +57,7 @@ else
 hero-save-artifacts-%: $(HERO_ARTIFACTS_DIR)/.generated_sha256_%
 	@if [ ! -d "$(HERO_ARTIFACTS_ROOT_$(*))/`cat $<`" ]; then \
 		echo -e $(TERM_GREEN)"Saving $(*) to $(HERO_ARTIFACTS_ROOT_$(*))/`cat $<`"$(TERM_NC); \
+		mkdir -p $(HERO_ARTIFACTS_ROOT_$(*)); \
 		cp -r $(HERO_ARTIFACTS_DATA_$(*)) $(HERO_ARTIFACTS_ROOT_$(*))/`cat $<`; \
 		chmod -R g+rw $(HERO_ARTIFACTS_ROOT_$(*))/`cat $<`; \
 	fi

@@ -5,14 +5,22 @@
 # Cyril Koenig <cykoenig@iis.ee.ethz.ch>
 
 variables:
-  GIT_SUBMODULE_STRATEGY: recursive
+  GIT_SUBMODULE_STRATEGY: none
+  FPGA_SCRIPT: ./scripts/fpga.sh
+  BOARD: vcu128
+  FPGA_HOST: weissenstein
+  FPGA_EXPSTR: "Welcome to Linux on"
+  FPGA_EXPTO: $((60*10))
+  VIVADO_MODE: batch
 
 stages:
   - init
   - toolchains
+  - linux
   - sw
   - apps
   - bitstreams
+  - run
 
 init:
   stage: init
@@ -36,110 +44,142 @@ pages:
     paths:
     - public
 
-cva6-sdk:
+gcc:
   stage: toolchains
   before_script:
+    - set -o pipefail
     - source scripts/setenv.sh
+    - mkdir -p ci_logs
   script:
-    - make hero-cva6-sdk-all
+    - git submodule update --init --recursive buildroot/pulp-linux
+    - make hero-tc-gcc >> ci_logs/gcc.log 2> >(tee -a ci_logs/gcc.log >&2)
+    # - make hero-tc-gcc-sdk 2>&1 | tee ci_logs/sdk.log
   artifacts:
+    when: always
     expire_in: 1 week
     paths:
-      - cva6-sdk/buildroot/output
-      - cva6-sdk/install64
+      #- buildroot/output/*/build/*/.stamp*
+      #- buildroot/output/*/{images,target,Makefile}
+      #- buildroot/output/*/.*
+      - buildroot/output/
+      - ci_logs/{gcc.log,sdk.log}
 
 llvm:
   stage: toolchains
-  needs: [ init, cva6-sdk ]
-  # This needs a bare shell with an up-to-date GZIP version
+  needs: [ init, gcc ]
   before_script:
+    - set -o pipefail
     - source scripts/setenv.sh
+    - mkdir -p ci_logs
+    #- |
+    #  sdk_path=$(find buildroot/output -name '*gnu_sdk*' -type f | head -n1)
+    #  test -n "$sdk_path"
+    #  sdk_name=$(basename "$sdk_path")
+    #  sdk_dir=$(dirname "$sdk_path")
+    #  pushd "$sdk_dir/.."
+    #  mkdir -p host
+    #  tar -xzf "images/$sdk_name" -C host
+    #  popd
+
   script:
-    - make hero-tc-llvm-artifacts
+    - git submodule update --init --recursive toolchain/llvm-project
+    - make hero-tc-llvm-artifacts >> ci_logs/llvm.log 2> >(tee -a ci_logs/llvm.log >&2)
   artifacts:
+    when: always
     expire_in: 1 week
     paths:
       # Todo reduce size by removing the non used libs
       - install
+      - ci_logs/llvm.log
 
-all-sw:
-  stage: sw
-  needs: [ init, cva6-sdk, llvm ]
+linux:
+  stage: linux
+  needs: [ init, gcc, llvm ]
   before_script:
+    - set -o pipefail
     - source scripts/setenv.sh
+    - mkdir -p ci_logs
+    #- |
+    #  sdk_path=$(find buildroot/output -name '*gnu_sdk*' -type f | head -n1)
+    #  test -n "$sdk_path"
+    #  sdk_name=$(basename "$sdk_path")
+    #  sdk_dir=$(dirname "$sdk_path")
+    #  pushd "$sdk_dir/.."
+    #  mkdir -p host
+    #  tar -xzf "images/$sdk_name" -C host
+    #  popd
   script:
-    - make HERO_HOST=cva6 HERO_DEVICE=carfield_spatz_cluster hero-sw-all
-    - make HERO_HOST=cva6 HERO_DEVICE=occamy_snitch_cluster hero-sw-all
-    - make HERO_HOST=cva6 HERO_DEVICE=carfield_safety_island hero-sw-all
+    - git submodule update --init --recursive buildroot/pulp-linux
+    # Make sure the Makefile points to the proper path
+    - make -C buildroot -B output/hero-carfield-cmo
+    # For now we need to clean... TODO: relocate instead
+    - make -C buildroot/output/hero-carfield-cmo clean all >> ci_logs/linux.log 2> >(tee -a ci_logs/linux.log >&2)
   artifacts:
+    when: always
     expire_in: 1 week
     paths:
-      - sw/libllvm/lib/libLLVMSupport.a
-      - sw/libllvm/include
+      - ci_logs/linux.log
+      - sw/libhero/{lib,libdev}
       - sw/libomp/lib
-      - sw/libomp/include
-      - sw/libhero/lib/
-      - sw/libhero/include
-
-# Safety island is not supported upstream. The required device openmptarget.a
-# is located in branch narrn/omptarget (https://iis-git.ee.ethz.ch/cykoenig/safety-island)
-safety_island_apps:
-  when: manual
-  stage: apps
-  needs: [ init, cva6-sdk, llvm, all-sw ]
-  before_script:
-    - source scripts/setenv.sh
-    - export SAFETY_ROOT=$CI_PROJECT_DIR/platforms/carfield/safety_island
-  script:
-    - make hero-safety-sw-all
-    - make -C apps/omp/basic/offload_benchmark/ HERO_DEVICE=carfield_safety_island
-
-spatz_apps:
-  when: manual
-  stage: apps
-  needs: [ init, cva6-sdk, llvm, all-sw ]
-  before_script:
-    - source scripts/setenv.sh
-  script:
-    - make hero-spatz-sw-all
-    - make -C apps/omp/basic/offload_benchmark/ HERO_DEVICE=carfield_spatz_cluster
-
-occamy_apps:
-  stage: apps
-  when: manual
-  needs: [ init, cva6-sdk, llvm, all-sw ]
-  before_script:
-    - source scripts/setenv.sh
-  script:
-    - make hero-occamy-sw-all
-    - make -C apps/omp/basic/offload_benchmark/ HERO_DEVICE=occamy_snitch_cluster
-
-occamy_bit:
-  stage: bitstreams
-  needs: [ init, cva6-sdk ]
-  before_script:
-    - source scripts/setenv.sh
-  script:
-    - make hero-occamy-bit-all-artifacts
-  when: manual
-  timeout: 12 hours
-
-safety_bit:
-  stage: bitstreams
-  needs: [ init ]
-  before_script:
-    - source scripts/setenv.sh
-  script:
-    - make hero-safety-bit-all-artifacts
-  when: manual
-  timeout: 12 hours
+      - buildroot/output/hero-carfield-cmo/images
 
 spatz_bit:
   stage: bitstreams
   needs: [ init ]
   before_script:
+    - set -o pipefail
     - source scripts/setenv.sh
+    - mkdir -p ci_logs
   script:
-    - make hero-spatz-bit-all-artifacts
-  when: manual
+    - make hero-carfield-spatz-bit-all-artifacts >> ci_logs/spatz_bit.log 2> >(tee -a ci_logs/spatz_bit.log >&2)
   timeout: 12 hours
+  artifacts:
+    when: always
+    expire_in: 1 week
+    paths:
+      # Let artifacts.mk handle this (we anyways need to re-clone the repo in "run" to call flash and program)
+      # - platforms/carfield_spatz/target/xilinx/out
+      - ci_logs/spatz_bit.log
+
+run:
+  stage: run
+  needs: [ init, gcc, llvm, linux, spatz_bit ]
+  before_script:
+    - set -o pipefail
+    - source scripts/setenv.sh
+    - mkdir -p ci_logs
+  script:
+    # Upload the uImage to the remote server
+    - scp buildroot/output/hero-carfield-cmo/images/uImage 129.132.4.165:/srv/tftp/cykoenig/uImage-carfield-spatz-ci-${CI_JOB_ID}
+    - ${FPGA_SCRIPT} book /tmp/${CI_JOB_ID}.fbk ${BOARD} ${FPGA_HOST}
+    # Wait for hwserver to become available
+    - sleep 60
+    # Set XILINX_BOARD etc.
+    - $(${FPGA_SCRIPT} makevars /tmp/${CI_JOB_ID}.fbk ${FPGA_HOST})
+    # Set the MAC address
+    - source scripts/${XILINX_BOARD_NAME}.sh
+    # Get the Carfield repo and bitstream
+    - make hero-carfield-spatz-bit-all-artifacts
+    # Flash the board's SPI flash
+    - source platforms/carfield_spatz/env/env-iis.sh
+    - make -C platforms/carfield_spatz venv
+    - sed -i -e "s/\[ .* \]/${XILINX_MAC_ADDR}/" ./platforms/carfield_spatz/sw/boot/mac_address.dtsi
+    - printf "remote-boot = \"129.132.4.165:$USER/uImage-carfield-spatz-ci-${CI_JOB_ID}\";" > ./platforms/carfield_spatz/sw/boot/remote_boot.dtsi
+    - ln -s `realpath buildroot/output/hero-carfield-cmo/images` ./platforms/carfield_spatz/sw/boot/install64
+    - make -C platforms/carfield_spatz car-xil-flash XILINX_BOOT_ETH=1
+    # Program the boards' bitstream (immediately yield shell to avoid missing TTY output)
+    - make -C platforms/carfield_spatz car-xil-program CARFIELD_CONFIG=carfield_l2dual_spatz_periph &
+    # Start the TTY screen
+    - ${FPGA_SCRIPT} starttty /tmp/${CI_JOB_ID}.fbk ci_${CI_JOB_ID} ${FPGA_BAUD} ${FPGA_HOST}
+    # Wait for bitstream flash to finish before printing ouput
+    - wait
+    # Watch TTY output for expected string with appropriate timeout
+    - ${FPGA_SCRIPT} watchtty /tmp/${CI_JOB_ID}.fbk ci_${CI_JOB_ID} "${FPGA_EXPSTR}" ${FPGA_EXPTO} ${FPGA_HOST}
+    # Make the libhero (device library)
+    - (set -e; cd sw/libhero; make HERO_HOST=cva6 HERO_DEVICE=carfield_spatz_cluster)
+    # Send the first test
+    - (set -e; cd apps/omp/basic/offload_benchmark; HERO_HOST=cva6 HERO_DEVICE=carfield_spatz_cluster make compile_exe; scp *.elf root@$XILINX_IP:/root/offload_benchmark.elf; ssh root@$XILINX_IP "./offload_benchmark.elf")
+  after_script:
+    # Release FPGA and clean up in any case (will delete booking file)
+    - ${FPGA_SCRIPT} release /tmp/${CI_JOB_ID}.fbk ${FPGA_HOST}
+    - ssh 129.132.4.165 "rm -f /srv/tftp/cykoenig/uImage-carfield-spatz-ci-${CI_JOB_ID}"

@@ -49,7 +49,7 @@ $(HERO_BR_OUTPUT_DIR)/images/uImage: | $(HERO_INSTALL)/bin/clang
 hero-tc-gcc: $(HERO_LINUX_CROSS_COMPILE)gcc
 
 hero-tc-gcc-sdk:
-	make -C $(HERO_BR_OUTPUT_DIR) sdk
+	make -C $(HERO_BR_OUTPUT_DIR) prepare-sdk
 
 hero-tc-gcc-artifacts: hero-load-artifacts-tc-gcc $(HERO_LINUX_CROSS_COMPILE)gcc hero-save-artifacts-tc-gcc
 
@@ -87,6 +87,7 @@ $(eval $(call hero_devs_build_newlib,rv32imafd,ilp32d,32))
 $(eval $(call hero_devs_build_newlib,rv32imafdvzfh,ilp32d,32))
 $(eval $(call hero_devs_build_newlib,rv64g,lp64d,64))
 
+hero-tc-llvm-%: $(HERO_INSTALL)/bin/clang $(filter $(HERO_INSTALL)/$*-%,$(HERO_DEVS_NEWLIB))
 hero-tc-llvm: $(HERO_INSTALL)/bin/clang $(HERO_DEVS_NEWLIB)
 hero-tc-llvm-artifacts: hero-load-artifacts-tc-llvm $(HERO_INSTALL)/bin/clang $(HERO_DEVS_NEWLIB) hero-save-artifacts-tc-llvm
     # $(HERO_DEVS_NEWLIB) should be more recent than clang for GNU Make
