@@ -1,7 +1,3 @@
-[submodule "cva6-sdk"]
-	path = cva6-sdk
-	url = git@iis-git.ee.ethz.ch:chency/theses/pytorch-hero/cva6-sdk.git
-	ignore = dirty
 [submodule "toolchain/llvm-project"]
 	path = toolchain/llvm-project
 	url = git@iis-git.ee.ethz.ch:chency/theses/pytorch-hero/llvm-project.git
