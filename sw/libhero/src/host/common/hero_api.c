@@ -11,7 +11,6 @@
 #include "libhero/host/debug.h"
 #include "libhero/host/hero_api.h"
 #include "libhero/host/io.h"
-#include "libhero/host/ringbuf.h"
 
 int libhero_log_level = LOG_MAX;
 int device_fd;
@@ -117,117 +116,6 @@ uintptr_t l2_heap_start_phy, l2_heap_start_virt;
 size_t l2_heap_size;
 uintptr_t l3_heap_start_phy, l3_heap_start_virt;
 size_t l3_heap_size;
-
-//////////////////////////////
-///// MAILBOXES         //////
-//////////////////////////////
-
-int hero_dev_alloc_mboxes(HeroDev *dev) {
-    pr_trace("%s default\n", __func__);
-
-    // Alloc ringbuf structure
-    dev->mboxes.h2a_mbox = hero_dev_l2_malloc(dev, sizeof(struct ring_buf), &dev->mboxes.h2a_mbox_mem.p_addr);
-    // Alloc data array for ringbuf
-    dev->mboxes.h2a_mbox->data_v = hero_dev_l2_malloc(dev, sizeof(uint32_t)*16, &dev->mboxes.h2a_mbox->data_p);
-
-    // Same for the accel2host mailbox
-    dev->mboxes.a2h_mbox = hero_dev_l2_malloc(dev, sizeof(struct ring_buf), &dev->mboxes.a2h_mbox_mem.p_addr);
-    dev->mboxes.a2h_mbox->data_v = hero_dev_l2_malloc(dev, sizeof(uint32_t)*16, &dev->mboxes.a2h_mbox->data_p);
-
-    // Same for the rb mailbox
-    dev->mboxes.rb_mbox = hero_dev_l2_malloc(dev, sizeof(struct ring_buf), &dev->mboxes.rb_mbox_mem.p_addr);
-    dev->mboxes.rb_mbox->data_v = hero_dev_l2_malloc(dev, sizeof(uint32_t)*16, &dev->mboxes.rb_mbox->data_p);
-
-    if(dev->mboxes.a2h_mbox < 0 || dev->mboxes.h2a_mbox < 0 || dev->mboxes.rb_mbox < 0) {
-        return ENOMEM;
-    }
-
-    rb_init(dev->mboxes.a2h_mbox, 16, sizeof(uint32_t));
-    rb_init(dev->mboxes.h2a_mbox, 16, sizeof(uint32_t));
-    rb_init(dev->mboxes.rb_mbox, 16, sizeof(uint32_t));
-
-    hero_flush_range(dev->mboxes.a2h_mbox->data_v, dev->mboxes.a2h_mbox->size * dev->mboxes.a2h_mbox->element_size);
-    hero_flush_range(dev->mboxes.a2h_mbox, sizeof(dev->mboxes.a2h_mbox));
-    hero_flush_range(dev->mboxes.h2a_mbox->data_v, dev->mboxes.h2a_mbox->size * dev->mboxes.h2a_mbox->element_size);
-    hero_flush_range(dev->mboxes.h2a_mbox, sizeof(dev->mboxes.h2a_mbox));
-    hero_flush_range(dev->mboxes.rb_mbox->data_v, dev->mboxes.rb_mbox->size * dev->mboxes.rb_mbox->element_size);
-    hero_flush_range(dev->mboxes.rb_mbox, sizeof(dev->mboxes.rb_mbox));
-
-    return 0;
-}
-
-int hero_dev_free_mboxes(HeroDev *dev) {
-    pr_trace("%s default\n", __func__);
-
-    hero_dev_l2_free(dev, dev->mboxes.h2a_mbox->data_v, NULL);
-    hero_dev_l2_free(dev, dev->mboxes.h2a_mbox, NULL);
-
-    hero_dev_l2_free(dev, dev->mboxes.a2h_mbox->data_v, NULL);
-    hero_dev_l2_free(dev, dev->mboxes.a2h_mbox, NULL);
-
-    hero_dev_l2_free(dev, dev->mboxes.rb_mbox->data_v, NULL);
-    hero_dev_l2_free(dev, dev->mboxes.rb_mbox, NULL);
-
-    return 0;
-}
-
-int hero_dev_mbox_read(const HeroDev *dev, uint32_t *buffer, size_t n_words) {
-    pr_trace("%s default\n", __func__);
-    int ret, retry = 0;
-    while (n_words--) {
-        do {
-        // If this region is cached and no cache coherency, need a fence
-#ifndef HOST_COHERENT_IO
-            hero_inval_range(dev->mboxes.a2h_mbox->data_v, dev->mboxes.a2h_mbox->size * dev->mboxes.a2h_mbox->element_size);
-            hero_inval_range(&dev->mboxes.a2h_mbox->head, sizeof(dev->mboxes.a2h_mbox->head));
-            // asm volatile ("fence");
-#endif
-            ret = rb_host_get(dev->mboxes.a2h_mbox, &buffer[n_words]);
-            if (ret) {
-                if (++retry == 100)
-                    pr_warn("high retry on mbox read()\n");
-                // For now avoid sleep that creates context switch
-                for(int i = 0; i < HOST_MBOX_CYCLES; i++) {
-                    asm volatile ("nop");
-                }
-            } else {
-#ifndef HOST_COHERENT_IO
-                hero_flush_range(&dev->mboxes.a2h_mbox->tail, sizeof(dev->mboxes.a2h_mbox->tail));
-#endif
-            }    
-        } while (ret);
-    }
-
-    return 0;
-}
-
-int hero_dev_mbox_write(HeroDev *dev, uint32_t word) {
-    pr_trace("%s default\n", __func__);
-    int ret, retry = 0;
-    do {
-        // If this region is cached and no cache coherency, need a fence
-#ifndef HOST_COHERENT_IO
-        //asm volatile ("fence");
-        hero_inval_range(&dev->mboxes.h2a_mbox->tail, sizeof(dev->mboxes.h2a_mbox->tail));
-#endif
-        ret = rb_host_put(dev->mboxes.h2a_mbox, &word);
-        if (ret) {
-            if (++retry == 100)
-                pr_warn("high retry on mbox write()\n");
-            // For now avoid sleep that creates context switch
-            for(int i = 0; i < HOST_MBOX_CYCLES; i++) {
-                asm volatile ("nop");
-            }
-        }
-    } while (ret);
-#ifndef HOST_COHERENT_IO
-        // asm volatile ("fence");
-        hero_flush_range(dev->mboxes.h2a_mbox->data_v, dev->mboxes.h2a_mbox->size * dev->mboxes.h2a_mbox->element_size);
-        hero_flush_range(&dev->mboxes.h2a_mbox->head, sizeof(dev->mboxes.h2a_mbox->head));
-#endif
-    
-    return ret;
-}
 
 //////////////////////////////
 ///// INIT              //////
@@ -371,6 +259,7 @@ __attribute__((weak)) int hero_iommu_map_virt_to_phys(HeroDev *dev, unsigned siz
     return 0;
 }
 
+// TODO: Add both to device tree
 #define ZICBOM_BLOCK_SZ 16
 #define CACHE_SIZE 32768
 

@@ -12,6 +12,7 @@
 #include "libhero/host/utils.h"
 
 #include "../common/allocators.h"
+#include "../common/mailbox.h"
 #include "carfield_driver.h"
 #include "../common/driver.h"
 #include "spatz_cluster.h"

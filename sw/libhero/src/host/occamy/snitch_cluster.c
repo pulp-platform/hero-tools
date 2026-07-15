@@ -12,6 +12,7 @@
 #include "libhero/utils.h"
 
 #include "allocators.h"
+#include "../common/mailbox.h"
 #include "occamy_driver.h"
 #include "driver.h"
 #include "snitch_cluster.h"

@@ -45,7 +45,7 @@ CFLAGS_HOST := $(CFLAGS_HOST_$(HERO_HOST)) $(CFLAGS_HOST_$(HERO_DEVICE))
 CFLAGS_HOST += -Wall -O3 -g -fPIC -march=rv64gc_zicbom_zifencei
 CFLAGS_HOST += -Iinclude -Isrc -Ivendor/o1heap/o1heap
 
-SRCS_HOST   := src/host/common/hero_api.c vendor/o1heap/o1heap/o1heap.c $(SRCS_HOST_$(HERO_DEVICE))
+SRCS_HOST   := src/host/common/hero_api.c src/host/common/mailbox.c vendor/o1heap/o1heap/o1heap.c $(SRCS_HOST_$(HERO_DEVICE))
 OBJS_HOST   := $(SRCS_HOST:%.c=%.o)
 
 # Outputs
@@ -71,7 +71,7 @@ SRCS_DEVICE_carfield_spatz_cluster   := src/device/carfield/spatz_crt0.S
 
 CFLAGS_DEVICE := $(CFLAGS_DEVICE_$(HERO_DEVICE))
 CFLAGS_DEVICE += -Wall -O3 -fPIC -std=gnu11
-CFLAGS_DEVICE += -Iinclude -Isrc/device -Iinclude/libhero/device
+CFLAGS_DEVICE += -Iinclude -Isrc -Isrc/device -Iinclude/libhero/device
 
 SRCS_DEVICE := src/device/omptarget.c src/device/printf.c src/device/sw_mailbox.c $(SRCS_DEVICE_$(HERO_DEVICE))
 OBJS_DEVICE := $(addsuffix .o,$(basename $(SRCS_DEVICE)))

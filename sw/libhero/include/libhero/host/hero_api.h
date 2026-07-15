@@ -18,8 +18,9 @@
 #include <sys/mman.h>  // for mmap
 #include <unistd.h>    // for usleep, access
 
-#include "libhero/host/ringbuf.h"
 #include "libhero/host/debug.h"
+
+struct ring_buf;
 
 ////////////////////
 ///// OMP API //////

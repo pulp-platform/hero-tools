@@ -4,9 +4,12 @@
 
 #pragma once
 
+#include <stddef.h>
 #include <stdint.h>
 #include <inttypes.h>
 #include <string.h>
+
+#include "common/ringbuf.h"
 
 /***********************************************************************************
  * MACROS
@@ -31,24 +34,6 @@
  * TYPES
  ***********************************************************************************/
 
-/**
- * @brief Ring buffer for simple communication from accelerator to host.
- * @tail: Points to the element in `data` which is read next
- * @head: Points to the element in `data` which is written next
- * @size: Number of elements in `data`. Head and tail pointer wrap at `size`
- * @element_size: Size of each element in bytes
- * @data_p: points to the base of the data buffer in physical address
- * @data_v: points to the base of the data buffer in virtual address space
- */
-struct ring_buf {
-  uint64_t head;
-  uint64_t size;
-  uint64_t tail;
-  uint64_t element_size;
-  uint64_t data_v;
-  uint64_t data_p;
-};
-
 struct mboxes {
     uint32_t a2h_ptr;
     uint32_t h2a_ptr;
@@ -66,68 +51,6 @@ extern volatile struct mboxes   *g_mboxes;
 /***********************************************************************************
  * INLINES
  ***********************************************************************************/
-/**
- * @brief Copy data from `el` in the next free slot in the ring-buffer on the
- *physical addresses
- *
- * @param rb pointer to the ring buffer struct
- * @param el pointer to the data to be copied into the ring buffer
- * @return int 0 on succes, -1 if the buffer is full
- */
-static inline int rb_device_put(volatile struct ring_buf *rb, void *el) {
-    // rb_lock_acquire(rb);
-    uint64_t tail = rb->tail;
-    uint64_t head = rb->head;
-    uint32_t next_head = (head + 1) % rb->size;
-    // caught the tail, can't put data
-    if (next_head == tail) {
-        // rb_lock_release(rb);
-        return -1;
-    }
-    for (uint32_t i = 0; i < rb->element_size; i++)
-        *((uint8_t *)rb->data_p + rb->element_size * head + i) =
-            *((uint8_t *)el + i);
-    asm volatile ("fence w,w");
-    rb->head = next_head;
-    // rb_lock_release(rb);
-    return 0;
-}
-
-/**
- * @brief Pop element from ring buffer on physicl addresses
- *
- * @param rb pointer to ring buffer struct
- * @param el pointer to where element is copied to
- * @return 0 on success, -1 if no element could be popped
- */
-static inline int rb_device_get(volatile struct ring_buf *rb, void *el) {
-    // rb_lock_acquire(rb);
-    // caught the head, can't get data
-    uint64_t tail = rb->tail;
-    uint64_t head = rb->head;
-
-    if (tail == head) {
-        // rb_lock_release(rb);
-        return -1;
-    }
-    for (uint32_t i = 0; i < rb->element_size; i++)
-        *((uint8_t *)el + i) =
-            *((uint8_t *)rb->data_p + rb->element_size * tail + i);
-    asm volatile ("fence r,w");
-    rb->tail = (tail + 1) % rb->size;
-    // rb_lock_release(rb);
-    return 0;
-}
-/**
- * @brief Init the ring buffer. See `struct ring_buf` for details
- */
-static inline void rb_init(volatile struct ring_buf *rb, uint64_t size,
-                           uint64_t element_size) {
-    rb->tail = 0;
-    rb->head = 0;
-    rb->size = size;
-    rb->element_size = element_size;
-}
 
 /**
  * @brief Holds physical addresses of the shared L3
