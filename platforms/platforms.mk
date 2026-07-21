@@ -12,7 +12,7 @@ HERO_CARFIELD_SPATZ_ROOT ?= $(HERO_PLATFORMS_DIR)/carfield_spatz
 HERO_CARFIELD_SNITCH_ROOT ?= $(HERO_PLATFORMS_DIR)/carfield_snitch
 HERO_CARFIELD_SAFETY_ROOT ?= $(HERO_PLATFORMS_DIR)/carfield_safety
 
-HERO_CARFIELD_SPATZ_GIT_REF ?= ck/hero-ci/spatz-cmo-iommu
+HERO_CARFIELD_SPATZ_GIT_REF ?= ck/hero-ci/spatz-fence
 
 HERO_ARTIFACTS_ROOT_carfield_safety-bit := $(HERO_ARTIFACTS_ROOT)/carfield_safety_bit
 HERO_ARTIFACTS_ROOT_carfield_spatz-bit  := $(HERO_ARTIFACTS_ROOT)/carfield_spatz_bit
@@ -37,7 +37,7 @@ HERO_CARFIELD_SPATZ_BIT := $(HERO_CARFIELD_SPATZ_ROOT)/target/xilinx/out/carfiel
 HERO_CARFIELD_SNITCH_BIT := $(HERO_CARFIELD_SNITCH_ROOT)/target/xilinx/out/carfield_bd_vcu128_carfield_l2dual_snitch_periph.bit
 
 # Clone carfield
-$(HERO_CARFIELD_SPATZ_ROOT)/Bender.yml $(HERO_CARFIELD_SAFETY_ROOT)/Bender.yml:
+$(HERO_CARFIELD_SPATZ_ROOT)/Bender.yml:
 	[ ! -d $(dir $@) ] && git clone git@github.com:pulp-platform/carfield.git --branch=$(HERO_CARFIELD_SPATZ_GIT_REF) $(dir $@)
 
 $(HERO_CARFIELD_SNITCH_ROOT)/Bender.yml:
