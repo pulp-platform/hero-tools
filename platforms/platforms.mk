@@ -47,8 +47,8 @@ $(HERO_CARFIELD_SNITCH_ROOT)/Bender.yml:
 define hero_platforms_carfield =
 $(HERO_CARFIELD_$(1)_BIT): | $(HERO_CARFIELD_$(1)_ROOT)/Bender.yml
 	echo $(HERO_ARTIFACTS_VARS_carfield_$(2)-bit)
-	cd $(HERO_CARFIELD_$(1)_ROOT) && source env/env-iis.sh && make venv && make car-checkout car-hw-init
-	cd $(HERO_CARFIELD_$(1)_ROOT) && source env/env-iis.sh && make car-xil-all $(HERO_ARTIFACTS_VARS_carfield_$(2)-bit)
+	cd $(HERO_CARFIELD_$(1)_ROOT) && source env/env-iis.sh && make venv && source .venv/bin/activate &&  make car-checkout car-hw-init
+	cd $(HERO_CARFIELD_$(1)_ROOT) && source env/env-iis.sh && source .venv/bin/activate && make car-xil-all $(HERO_ARTIFACTS_VARS_carfield_$(2)-bit)
 
 hero-carfield-$(2)-bit-all: $(HERO_CARFIELD_$(1)_BIT)
 
