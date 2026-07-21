@@ -14,6 +14,9 @@ extern int printf_(__device const char *format, ...);
 #ifdef __HERO_CARFIELD_SPATZ_CLUSTER
 #include "carfield/spatz_runtime.h"
 #endif // __HERO_CARFIELD_SPATZ_CLUSTER
+#ifdef __HERO_CARFIELD_SNITCH_CLUSTER
+#include "carfield/snitch_runtime.h"
+#endif // __HERO_CARFIELD_SNITCH_CLUSTER
 
 ////// HOST includes /////
 #else

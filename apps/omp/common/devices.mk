@@ -52,10 +52,11 @@ CFLAGS   += -hero$(NUM_DEVICES)-march=rv32imafd_zfh1p0_xfrep0p1_xssr0p1_xdma0p1_
 LDFLAGS  += -hero$(NUM_DEVICES)-L$(HERO_INSTALL)/lib/clang/15.0.0/rv32imafd-ilp32d/lib/
 LDFLAGS  += -hero$(NUM_DEVICES)-lclang_rt.builtins-riscv32
 # Runtime
-CFLAGS   += -hero$(NUM_DEVICES)-I$(CARFIELD_ROOT)/sw/tests/bare-metal/snitchd/runtime
-LDFLAGS  += -hero$(NUM_DEVICES)-T$(CARFIELD_ROOT)/sw/tests/bare-metal/snitchd/runtime/link.ld
-LDFLAGS  += -hero$(NUM_DEVICES)-L$(CARFIELD_ROOT)/sw/tests/bare-metal/snitchd/bin
-LDFLAGS  += -hero$(NUM_DEVICES)-lomptarget_device
+CFLAGS   += -hero$(NUM_DEVICES)-I$(HERO_ROOT)/sw/libhero/include
+CFLAGS   += -hero$(NUM_DEVICES)-I$(HERO_ROOT)/sw/libhero/src/device
+LDFLAGS  += -hero$(NUM_DEVICES)-T$(HERO_ROOT)/sw/libhero/src/device/carfield/snitch.ld
+LDFLAGS  += -hero$(NUM_DEVICES)-L$(HERO_ROOT)/sw/libhero/libdev
+LDFLAGS  += -hero$(NUM_DEVICES)-lhero_carfield_snitch_cluster
 # Host flags
 LDFLAGS  += -lhero_carfield_snitch_cluster
 

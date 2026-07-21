@@ -38,6 +38,7 @@ struct cardev_private_data {
     struct shared_mem safety_island_mem;
     struct shared_mem integer_cluster_mem;
     struct shared_mem spatz_cluster_mem;
+    struct shared_mem snitch_cluster_mem;
     struct shared_mem l3_mem;
     struct shared_mem iommu_mem;
     // Not accessible from the host (> 4GB)

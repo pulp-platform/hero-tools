@@ -6,15 +6,15 @@
 
 #include <stdint.h>
 
-#include "libhero/debug.h"
-#include "libhero/hero_api.h"
-#include "libhero/io.h"
-#include "libhero/utils.h"
+#include "libhero/host/debug.h"
+#include "libhero/host/hero_api.h"
+#include "libhero/host/io.h"
+#include "libhero/host/utils.h"
 
-#include "allocators.h"
+#include "../common/allocators.h"
 #include "../common/mailbox.h"
 #include "carfield_driver.h"
-#include "driver.h"
+#include "../common/driver.h"
 #include "snitch_cluster.h"
 
 #define ALIGN_UP(x, p) (((x) + (p)-1) & ~((p)-1))
@@ -47,6 +47,8 @@ void hero_dev_reset(HeroDev *dev, unsigned full) {
     // Disable clock
     writew(0, car_soc_ctrl + CARFIELD_SPATZ_CLUSTER_CLK_EN_OFFSET);
     fence();
+    // Divide clock
+    writew(1, car_soc_ctrl + CARFIELD_SPATZ_CLUSTER_CLK_DIV_VALUE_OFFSET);
     // Clean IRQs
     writew(0, car_spatz_cluster + CARFIELD_SNITCH_CLUSTER_CLINT_OFFSET);
     // Reset and de-reset
@@ -102,17 +104,14 @@ int hero_dev_mmap(HeroDev *dev) {
     if (driver_lookup_mmap(device_fd, IDMA_MMAP_ID, &chs_idma))
         goto error_driver;
 
-    //if (driver_lookup_mmap(device_fd, SAFETY_ISLAND_MMAP_ID, &car_safety_island))
-    //    goto error_driver;
-
-    if (driver_lookup_mmap(device_fd, SPATZ_CLUSTER_MMAP_ID, &car_spatz_cluster))
+    if (driver_lookup_mmap(device_fd, SNITCH_CLUSTER_MMAP_ID, &car_spatz_cluster))
         goto error_driver;
     
     // Put the TCDM map in the local_mems list for OpenMP to use
     HeroSubDev_t *local_mems_tail = malloc(sizeof(HeroSubDev_t));
     size_t car_spatz_cluster_size; 
     uintptr_t car_spatz_cluster_phys;
-    driver_lookup_mem(device_fd, SPATZ_CLUSTER_MMAP_ID, &car_spatz_cluster_size, &car_spatz_cluster_phys);
+    driver_lookup_mem(device_fd, SNITCH_CLUSTER_MMAP_ID, &car_spatz_cluster_size, &car_spatz_cluster_phys);
     car_spatz_cluster_size = 0x20000;
     if(!local_mems_tail){
         pr_error("Error when allocating local_mems_tail.\n");
@@ -187,42 +186,57 @@ end:
 void hero_dev_exe_start(HeroDev *dev) {
     int err;
 
-    pr_trace("%s safety_island : TODO get bootadress from OMP\n", __func__);
+    pr_trace("%s snitch_cluster : TODO get bootadress from OMP\n", __func__);
 
-    // Reset Spatz
+    // Isolate Spatz
     car_set_isolate(1);
+
+    writew(2, car_soc_ctrl + CARFIELD_SPATZ_CLUSTER_CLK_DIV_VALUE_OFFSET);
+    //fence();
+    //for (volatile int i = 0; i < 2048; i++);
+
+    // Stop the clock
     writew(0, car_soc_ctrl + CARFIELD_SPATZ_CLUSTER_CLK_EN_OFFSET);
     fence();
-    writew(1, car_soc_ctrl + CARFIELD_SPATZ_CLUSTER_RST_OFFSET);
-    fence();
     for (volatile int i = 0; i < 16; i++);
+
+    // De-reset
     writew(0, car_soc_ctrl + CARFIELD_SPATZ_CLUSTER_RST_OFFSET);
     fence();
+    for (volatile int i = 0; i < 128; i++);
+
+    // Run the clock
     writew(1, car_soc_ctrl + CARFIELD_SPATZ_CLUSTER_CLK_EN_OFFSET);
-    fence(); 
+    fence();
+    for (volatile int i = 0; i < 16; i++);
+
+    // De-isolate
     car_set_isolate(0);
 
 	// Write entry point into boot address
     // Todo get address from openmp
 	writew(0x78000000, car_spatz_cluster + CARFIELD_SNITCH_CLUSTER_BOOTADR_REG_OFFSET);
-    writew((uint32_t)l3_layout_p_addr, car_spatz_cluster + CARFIELD_SNITCH_CLUSTER_SCRATCH_REG_OFFSET);
+    // writew((uint32_t)l3_layout_p_addr, car_spatz_cluster + CARFIELD_SNITCH_CLUSTER_SCRATCH_REG_OFFSET);
     fence();
 
     // Set IRQ for 9 cores (0x1ff)
     writew(0x1ff, car_spatz_cluster + CARFIELD_SNITCH_CLUSTER_CLINT_OFFSET);
+
+    //fence();
+    //for (volatile int i = 0; i < 16; i++);
+    writew(0x0, car_spatz_cluster + CARFIELD_SNITCH_CLUSTER_CLINT_OFFSET);
 }
 
 int hero_dev_init(HeroDev *dev) {
-    pr_trace("%s safety_island implementation\n", __func__);
+    pr_trace("%s snitch_cluster implementation\n", __func__);
     // Allocate sw mailboxes
     hero_dev_alloc_mboxes(dev);
-    l3_layout_v_addr = (struct l3_layout *) hero_dev_l2_malloc(dev, sizeof(struct l3_layout), &l3_layout_p_addr);
-
-    l3_layout_v_addr->h2a_mbox = dev->mboxes.h2a_mbox_mem.p_addr;
-    l3_layout_v_addr->a2h_mbox = dev->mboxes.a2h_mbox_mem.p_addr;
-    writew((uint32_t)l3_layout_p_addr, car_spatz_cluster + CARFIELD_SNITCH_CLUSTER_SCRATCH_REG_OFFSET);
     fence();
-    pr_trace("%s wrote %x at %llx\n", __func__, (uint32_t)l3_layout_p_addr, car_spatz_cluster + CARFIELD_SNITCH_CLUSTER_SCRATCH_REG_OFFSET);
+    writew((uint32_t)dev->mboxes.h2a_mbox_mem.p_addr, car_mboxes + CARFIELD_MBOX_HOST_2_SPATZ_0_LETTER_0);
+    writew((uint32_t)dev->mboxes.a2h_mbox_mem.p_addr, car_mboxes + CARFIELD_MBOX_HOST_2_SPATZ_0_LETTER_1);
+    printf("h2a_mbox: %p written at %p\n\r", dev->mboxes.h2a_mbox_mem.p_addr, car_mboxes + CARFIELD_MBOX_HOST_2_SPATZ_0_LETTER_0);
+    printf("a2h_mbox: %p written at %p\n\r", dev->mboxes.a2h_mbox_mem.p_addr, car_mboxes + CARFIELD_MBOX_HOST_2_SPATZ_0_LETTER_1);
+    fence();
     return 0;
 }
 
@@ -236,11 +250,5 @@ int hero_dev_munmap(HeroDev *dev) {
     fence();
     writew(1, car_soc_ctrl + CARFIELD_SPATZ_CLUSTER_RST_OFFSET);
     fence();
-    for (volatile int i = 0; i < 16; i++);
-    writew(0, car_soc_ctrl + CARFIELD_SPATZ_CLUSTER_RST_OFFSET);
-    fence();
-    writew(1, car_soc_ctrl + CARFIELD_SPATZ_CLUSTER_CLK_EN_OFFSET);
-    fence(); 
-    car_set_isolate(0);
     close(device_fd);
 }

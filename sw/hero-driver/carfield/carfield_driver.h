@@ -24,6 +24,7 @@
 #define SAFETY_ISLAND_MMAP_ID 100
 #define INTEGER_CLUSTER_MMAP_ID 200
 #define SPATZ_CLUSTER_MMAP_ID 300
+#define SNITCH_CLUSTER_MMAP_ID 400
 
 // For now keep all the ioctl args in the same struct
 struct card_ioctl_arg {
@@ -78,6 +79,9 @@ struct card_ioctl_arg {
         break;                                                                 \
     case (SPATZ_CLUSTER_MMAP_ID):                                              \
         VAR = &DEVDATA->spatz_cluster_mem;                                     \
+        break;                                                                 \
+    case (SNITCH_CLUSTER_MMAP_ID):                                            \
+        VAR = &DEVDATA->snitch_cluster_mem;                                   \
         break;                                                                 \
     default:                                                                   \
         VAR = NULL;                                                            \

@@ -1,13 +1,20 @@
 #include <inttypes.h>
 // TODO Use ifdef here
 #include "encoding.h"
+#ifdef __HERO_CARFIELD_SPATZ_CLUSTER
 #include "spatz_runtime.h"
+#include "../host/carfield/spatz_cluster.h"
+#endif
+#ifdef __HERO_CARFIELD_SNITCH_CLUSTER
+#include "snitch_runtime.h"
+#include "../host/carfield/snitch_cluster.h"
+#endif
 #include "sw_mailbox.h"
 #include "printf.h"
 
-#include "../host/carfield/spatz_cluster.h"
 
 void _putchar(char byte) {
+    //*(volatile char *)(0x3002000) = byte;
     snrt_putchar((uint32_t)byte);
 }
 
@@ -108,16 +115,11 @@ int main() {
     uint32_t core_idx = pulp_get_core_id();
     int err = 0;
 
-    car_mboxes = (volatile void *)0x40000000;
-
-    if(core_idx == 0) {
-        //printf("Core %d starting\n\r", core_idx);
-    }
-
-    if(core_idx == 0) {
+    if(is_dma_core()) {
         lock = 0;
         printlock = 0;
         quit = 0;
+        car_mboxes = (volatile void *)0x40000000;
         //struct l3_layout *l3l_ptr = (struct l3_layout *)(car_mboxes + CARFIELD_MBOX_HOST_2_SPATZ_0_LETTER_0);
         g_a2h_rb =   (struct ring_buf*)0;
         

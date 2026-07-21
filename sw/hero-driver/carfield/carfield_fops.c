@@ -125,6 +125,9 @@ static int card_mmap(struct file *filp, struct vm_area_struct *vma) {
     case SPATZ_CLUSTER_MMAP_ID:
         MAP_DEVICE_REGION("spatz_cluster", spatz_cluster_mem);
         break;
+    case SNITCH_CLUSTER_MMAP_ID:
+        MAP_DEVICE_REGION("snitch_cluster", snitch_cluster_mem);
+        break;
     case INTEGER_CLUSTER_MMAP_ID:
         MAP_DEVICE_REGION("integer_cluster", integer_cluster_mem);
         break;

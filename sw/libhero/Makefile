@@ -66,8 +66,12 @@ lib/libhero_$(HERO_DEVICE).a: $(OBJS_HOST) | check_platform
 # Device library
 #
 
-CFLAGS_DEVICE_carfield_spatz_cluster := -march=rv32imafdvzfh_xdma -mabi=ilp32d --sysroot=$(HERO_INSTALL)/rv32imafdvzfh-ilp32d/riscv32-unknown-elf -I src/device/carfield
+CFLAGS_DEVICE_carfield_spatz_cluster := -march=rv32imafdvzfh_xdma -mabi=ilp32d --sysroot=$(HERO_INSTALL)/rv32imafdvzfh-ilp32d/riscv32-unknown-elf -I src/device/carfield -D__HERO_CARFIELD_SPATZ_CLUSTER
 SRCS_DEVICE_carfield_spatz_cluster   := src/device/carfield/spatz_crt0.S
+
+CFLAGS_DEVICE_carfield_snitch_cluster := -march=rv32imafdvzfh_xdma -mabi=ilp32d --sysroot=$(HERO_INSTALL)/rv32imafdvzfh-ilp32d/riscv32-unknown-elf -I src/device/carfield -D__HERO_CARFIELD_SNITCH_CLUSTER
+SRCS_DEVICE_carfield_snitch_cluster   := src/device/carfield/snitch_crt0.S
+
 
 CFLAGS_DEVICE := $(CFLAGS_DEVICE_$(HERO_DEVICE))
 CFLAGS_DEVICE += -Wall -O3 -fPIC -std=gnu11

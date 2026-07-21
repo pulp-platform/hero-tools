@@ -192,6 +192,7 @@ void hero_dev_exe_start(HeroDev *dev) {
     fence();
     for (volatile int i = 0; i < 16; i++);
     writew(0, car_soc_ctrl + CARFIELD_SPATZ_CLUSTER_RST_OFFSET);
+    writew(1, car_soc_ctrl + CARFIELD_SPATZ_CLUSTER_CLK_DIV_VALUE_REG_OFFSET);
     fence();
     writew(1, car_soc_ctrl + CARFIELD_SPATZ_CLUSTER_CLK_EN_OFFSET);
     fence(); 

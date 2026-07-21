@@ -13,35 +13,36 @@ HERO_CARFIELD_SNITCH_ROOT ?= $(HERO_PLATFORMS_DIR)/carfield_snitch
 HERO_CARFIELD_SAFETY_ROOT ?= $(HERO_PLATFORMS_DIR)/carfield_safety
 
 HERO_CARFIELD_SPATZ_GIT_REF ?= ck/hero-ci/spatz-fence
+HERO_CARFIELD_SNITCH_GIT_REF ?= ck/hero-ci/snitch-fence
 
 HERO_ARTIFACTS_ROOT_carfield_safety-bit := $(HERO_ARTIFACTS_ROOT)/carfield_safety_bit
 HERO_ARTIFACTS_ROOT_carfield_spatz-bit  := $(HERO_ARTIFACTS_ROOT)/carfield_spatz_bit
 HERO_ARTIFACTS_ROOT_carfield_snitch-bit := $(HERO_ARTIFACTS_ROOT)/carfield_snitch_bit
 
 # Escape shell to avoid executing it at parse time (before cloning the repo)
-HERO_ARTIFACTS_VARS_carfield_safety-bit = GEN_NO_HYPERBUS=1 CARFIELD_CONFIG=carfield_l2dual_safe_periph    GEN_EXT_JTAG=1 XILINX_FLAVOR=bd VIVADO_MODE=batch XILINX_BOARD=vcu128 HERO_CARFIELD_HASH=$$(git -C $(HERO_CARFIELD_SAFETY_ROOT) rev-parse HEAD)
-HERO_ARTIFACTS_VARS_carfield_spatz-bit  = GEN_NO_HYPERBUS=1 CARFIELD_CONFIG=carfield_l2dual_spatz_periph   GEN_EXT_JTAG=1 XILINX_FLAVOR=bd VIVADO_MODE=batch XILINX_BOARD=vcu128 HERO_CARFIELD_HASH=$$(git -C $(HERO_CARFIELD_SPATZ_ROOT) rev-parse HEAD)
-HERO_ARTIFACTS_VARS_carfield_snitch-bit = GEN_NO_HYPERBUS=1 CARFIELD_CONFIG=carfield_l2dual_snitch_periph  GEN_EXT_JTAG=1 XILINX_FLAVOR=bd VIVADO_MODE=batch XILINX_BOARD=vcu128 HERO_CARFIELD_HASH=$$(git -C $(HERO_CARFIELD_SNITCH_ROOT) rev-parse HEAD)
+HERO_ARTIFACTS_VARS_carfield_safety-bit = GEN_NO_HYPERBUS=1 CARFIELD_CONFIG=carfield_l2dual_safe_periph   GEN_EXT_JTAG=1 XILINX_FLAVOR=bd VIVADO_MODE=batch XILINX_BOARD=vcu128 HERO_CARFIELD_HASH=$$(git -C $(HERO_CARFIELD_SAFETY_ROOT) rev-parse HEAD)
+HERO_ARTIFACTS_VARS_carfield_spatz-bit  = GEN_NO_HYPERBUS=1 CARFIELD_CONFIG=carfield_l2dual_spatz_periph  GEN_EXT_JTAG=1 XILINX_FLAVOR=bd VIVADO_MODE=batch XILINX_BOARD=vcu128 HERO_CARFIELD_HASH=$$(git -C $(HERO_CARFIELD_SPATZ_ROOT) rev-parse HEAD)
+HERO_ARTIFACTS_VARS_carfield_snitch-bit = GEN_NO_HYPERBUS=1 CARFIELD_CONFIG=carfield_l2dual_spatz_periph  GEN_EXT_JTAG=1 XILINX_FLAVOR=bd VIVADO_MODE=batch XILINX_BOARD=vcu128 HERO_CARFIELD_HASH=$$(git -C $(HERO_CARFIELD_SNITCH_ROOT) rev-parse HEAD)
 
 # Only execute find after the clone was done (= is necessary and not :=)
 HERO_ARTIFACTS_FILES_carfield_safety-bit = # Just use the hash, no file
 HERO_ARTIFACTS_FILES_carfield_spatz-bit  =
 HERO_ARTIFACTS_FILES_carfield_snitch-bit =
 
-HERO_ARTIFACTS_DATA_carfield_safety-bit := $(HERO_CARFIELD_SNITCH_ROOT)/target/xilinx/out
+HERO_ARTIFACTS_DATA_carfield_safety-bit := $(HERO_CARFIELD_SAFETY_ROOT)/target/xilinx/out
 HERO_ARTIFACTS_DATA_carfield_spatz-bit  := $(HERO_CARFIELD_SPATZ_ROOT)/target/xilinx/out
-HERO_ARTIFACTS_DATA_carfield_snitch-bit := $(HERO_CARFIELD_SAFETY_ROOT)/target/xilinx/out
+HERO_ARTIFACTS_DATA_carfield_snitch-bit := $(HERO_CARFIELD_SNITCH_ROOT)/target/xilinx/out
 
 HERO_CARFIELD_SAFETY_BIT := $(HERO_CARFIELD_SAFETY_ROOT)/target/xilinx/out/carfield_bd_vcu128_carfield_l2dual_safe_periph.bit
 HERO_CARFIELD_SPATZ_BIT := $(HERO_CARFIELD_SPATZ_ROOT)/target/xilinx/out/carfield_bd_vcu128_carfield_l2dual_spatz_periph.bit
-HERO_CARFIELD_SNITCH_BIT := $(HERO_CARFIELD_SNITCH_ROOT)/target/xilinx/out/carfield_bd_vcu128_carfield_l2dual_snitch_periph.bit
+HERO_CARFIELD_SNITCH_BIT := $(HERO_CARFIELD_SNITCH_ROOT)/target/xilinx/out/carfield_bd_vcu128_carfield_l2dual_spatz_periph.bit
 
 # Clone carfield
 $(HERO_CARFIELD_SPATZ_ROOT)/Bender.yml:
 	[ ! -d $(dir $@) ] && git clone git@github.com:pulp-platform/carfield.git --branch=$(HERO_CARFIELD_SPATZ_GIT_REF) $(dir $@)
 
 $(HERO_CARFIELD_SNITCH_ROOT)/Bender.yml:
-	git clone git@github.com:pulp-platform/carfield.git --branch=todo $(dir $@)
+	[ ! -d $(dir $@) ] && git clone git@github.com:pulp-platform/carfield.git --branch=$(HERO_CARFIELD_SNITCH_GIT_REF) $(dir $@)
 
 # Build bistream and boot fpga per island
 define hero_platforms_carfield =

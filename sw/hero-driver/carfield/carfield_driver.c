@@ -140,7 +140,7 @@ static int card_platform_driver_probe(struct platform_device *pdev) {
     int ret, irq, i;
     struct cardev_private_data *dev_data;
     struct irq_desc *tmp_irq_desc;
-    struct device *spatz_dev;
+    struct device *spatz_dev, *snitch_dev, *compute_dev;
 
     pr_debug("A device is detected \n");
 
@@ -234,6 +234,19 @@ static int card_platform_driver_probe(struct platform_device *pdev) {
         if (dma_set_mask_and_coherent(spatz_dev, DMA_BIT_MASK(32))) {
             pr_err("Cannot get DMA for Spatz\n");
         }
+        compute_dev = spatz_dev;
+    }
+
+    // Probe snitch_cluster
+    probe_node(pdev, dev_data, &dev_data->snitch_cluster_mem, "snitch-cluster");
+    snitch_dev = &of_find_device_by_node(
+                     of_get_child_by_name(pdev->dev.of_node, "snitch-cluster"))
+                     ->dev;
+    if (snitch_dev) {
+        if (dma_set_mask_and_coherent(snitch_dev, DMA_BIT_MASK(32))) {
+            pr_err("Cannot get DMA for Snitch\n");
+        }
+        compute_dev = snitch_dev;
     }
 
     // Probe and activate LLC
@@ -257,14 +270,14 @@ static int card_platform_driver_probe(struct platform_device *pdev) {
 
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(6,13,0)
     // Setup IOMMU and create one-to-one mappings
-    dev_data->iommu_domain = iommu_paging_domain_alloc(spatz_dev);
+    dev_data->iommu_domain = iommu_paging_domain_alloc(compute_dev);
     if (!IS_ERR(dev_data->iommu_domain)) {
         if (!dev_data->iommu_domain) {
             pr_err("Cannot allocate iommu_domain\n");
             return -ENOMEM;
         }
 
-        ret = iommu_attach_device(dev_data->iommu_domain, spatz_dev);
+        ret = iommu_attach_device(dev_data->iommu_domain, compute_dev);
         if (ret) {
             iommu_domain_free(dev_data->iommu_domain);
             pr_err("iommu_attach_device failed\n");
@@ -299,9 +312,9 @@ static int card_platform_driver_probe(struct platform_device *pdev) {
                         dev_data->ctrl_regs_mem.pbase,
                         dev_data->ctrl_regs_mem.size, IOMMU_READ | IOMMU_WRITE,
                         GFP_KERNEL);
-        ret = iommu_map(dev_data->iommu_domain, dev_data->l3_mem.pbase,
-                        dev_data->l3_mem.pbase, dev_data->l3_mem.size,
-                        IOMMU_READ | IOMMU_WRITE, GFP_KERNEL);
+        // ret = iommu_map(dev_data->iommu_domain, dev_data->l3_mem.pbase,
+        //                 dev_data->l3_mem.pbase, dev_data->l3_mem.size,
+        //                 IOMMU_READ | IOMMU_WRITE, GFP_KERNEL);
 
         pr_info("Attached Spatz to IOMMU domain\n");
     } else {
@@ -426,6 +439,27 @@ struct platform_driver spatz_platform_driver = {
         .of_match_table = spatz_of_match,
     }};
 
+static int snitch_platform_driver_probe(struct platform_device *pdev) {
+    // This function is improtant to ensure the probing is not differed
+    printk("Snitch probed");
+    return 0;
+}
+
+static const struct of_device_id snitch_of_match[] = {
+    {
+        .compatible = "snitch-cluster,carfield",
+    },
+    {},
+};
+MODULE_DEVICE_TABLE(of, snitch_of_match);
+
+struct platform_driver snitch_platform_driver = {
+    .probe = snitch_platform_driver_probe,
+    .driver = {
+        .name = "eth-snitch",
+        .of_match_table = snitch_of_match,
+    }};
+
 #define MAX_DEVICES 10
 
 static int __init card_platform_driver_init(void) {
@@ -455,6 +489,7 @@ static int __init card_platform_driver_init(void) {
 
     // Register Spatz to probe its IOMMU
     platform_driver_register(&spatz_platform_driver);
+    platform_driver_register(&snitch_platform_driver);
     platform_driver_register(&card_platform_driver);
 
     pr_debug("card platform driver loaded \n");
@@ -466,6 +501,7 @@ static void __exit card_platform_driver_cleanup(void) {
     // Unregister the platform driver
     platform_driver_unregister(&card_platform_driver);
     platform_driver_unregister(&spatz_platform_driver);
+    platform_driver_unregister(&snitch_platform_driver);
 
     // Class destroy
     class_destroy(cardrv_data.class_card);
