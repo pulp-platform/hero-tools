@@ -24,7 +24,7 @@ fi
 export PATH=$RISCV/bin_toolchain:$PATH
 export PATH=$HERO_INSTALL/bin:$PATH
 
-export HERO_ARTIFACTS_ROOT=/usr/scratch2/wuerzburg/cykoenig/memora/hero
+export HERO_ARTIFACTS_ROOT=/usr/scratch2/tamriel/cykoenig/memora/hero
 
 export CARFIELD_ROOT=$HERO_ROOT/platforms/carfield
 export OCCAMY_ROOT=$HERO_ROOT/platforms/occamy

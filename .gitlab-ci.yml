@@ -20,7 +20,7 @@ stages:
   - sw
   - apps
   - bitstreams
-  - run
+  - trigger_run
 
 init:
   stage: init
@@ -122,6 +122,8 @@ linux:
       - sw/libhero/{lib,libdev}
       - sw/libomp/lib
       - buildroot/output/hero-carfield-cmo/images
+      - buildroot/output/hero-carfield-cmo/target
+      - buildroot/output/hero-carfield-cmo/host
 
 spatz_bit:
   stage: bitstreams
@@ -131,6 +133,10 @@ spatz_bit:
     - source scripts/setenv.sh
     - mkdir -p ci_logs
   script:
+    - |
+      if [ -d platforms/carfield_spatz/spatz/hw/system/spatz_cluster/src/generated ]; then
+        rm -rf platforms/carfield_spatz/spatz/hw/system/spatz_cluster/src/generated
+      fi
     - make hero-carfield-spatz-bit-all-artifacts >> ci_logs/spatz_bit.log 2> >(tee -a ci_logs/spatz_bit.log >&2)
   timeout: 12 hours
   artifacts:
@@ -141,45 +147,20 @@ spatz_bit:
       # - platforms/carfield_spatz/target/xilinx/out
       - ci_logs/spatz_bit.log
 
-run:
-  stage: run
-  needs: [ init, gcc, llvm, linux, spatz_bit ]
-  before_script:
-    - set -o pipefail
-    - source scripts/setenv.sh
-    - mkdir -p ci_logs
-  script:
-    # Upload the uImage to the remote server
-    - scp buildroot/output/hero-carfield-cmo/images/uImage 129.132.4.165:/srv/tftp/cykoenig/uImage-carfield-spatz-ci-${CI_JOB_ID}
-    - ${FPGA_SCRIPT} book /tmp/${CI_JOB_ID}.fbk ${BOARD} ${FPGA_HOST}
-    # Wait for hwserver to become available
-    - sleep 60
-    # Set XILINX_BOARD etc.
-    - $(${FPGA_SCRIPT} makevars /tmp/${CI_JOB_ID}.fbk ${FPGA_HOST})
-    # Set the MAC address
-    - source scripts/${XILINX_BOARD_NAME}.sh
-    # Get the Carfield repo and bitstream
-    - make hero-carfield-spatz-bit-all-artifacts
-    # Flash the board's SPI flash
-    - source platforms/carfield_spatz/env/env-iis.sh
-    - make -C platforms/carfield_spatz venv
-    - sed -i -e "s/\[ .* \]/${XILINX_MAC_ADDR}/" ./platforms/carfield_spatz/sw/boot/mac_address.dtsi
-    - printf "remote-boot = \"129.132.4.165:$USER/uImage-carfield-spatz-ci-${CI_JOB_ID}\";" > ./platforms/carfield_spatz/sw/boot/remote_boot.dtsi
-    - ln -s `realpath buildroot/output/hero-carfield-cmo/images` ./platforms/carfield_spatz/sw/boot/install64
-    - make -C platforms/carfield_spatz car-xil-flash XILINX_BOOT_ETH=1
-    # Program the boards' bitstream (immediately yield shell to avoid missing TTY output)
-    - make -C platforms/carfield_spatz car-xil-program CARFIELD_CONFIG=carfield_l2dual_spatz_periph &
-    # Start the TTY screen
-    - ${FPGA_SCRIPT} starttty /tmp/${CI_JOB_ID}.fbk ci_${CI_JOB_ID} ${FPGA_BAUD} ${FPGA_HOST}
-    # Wait for bitstream flash to finish before printing ouput
-    - wait
-    # Watch TTY output for expected string with appropriate timeout
-    - ${FPGA_SCRIPT} watchtty /tmp/${CI_JOB_ID}.fbk ci_${CI_JOB_ID} "${FPGA_EXPSTR}" ${FPGA_EXPTO} ${FPGA_HOST}
-    # Make the libhero (device library)
-    - (set -e; cd sw/libhero; make HERO_HOST=cva6 HERO_DEVICE=carfield_spatz_cluster)
-    # Send the first test
-    - (set -e; cd apps/omp/basic/offload_benchmark; HERO_HOST=cva6 HERO_DEVICE=carfield_spatz_cluster make compile_exe; scp *.elf root@$XILINX_IP:/root/offload_benchmark.elf; ssh root@$XILINX_IP "./offload_benchmark.elf")
-  after_script:
-    # Release FPGA and clean up in any case (will delete booking file)
-    - ${FPGA_SCRIPT} release /tmp/${CI_JOB_ID}.fbk ${FPGA_HOST}
-    - ssh 129.132.4.165 "rm -f /srv/tftp/cykoenig/uImage-carfield-spatz-ci-${CI_JOB_ID}"
+trigger_fpga_run:
+  stage: trigger_run
+  trigger:
+    include:
+      - local: .gitlab-ci.subpipe.yml
+    strategy: depend  # Parent waits for subpipeline to finish
+  needs:
+    - job: gcc
+      artifacts: true
+    - job: llvm
+      artifacts: true
+    - job: linux
+      artifacts: true
+    - job: spatz_bit
+      artifacts: true
+  variables:
+    PARENT_PIPELINE_ID: $CI_PIPELINE_ID  # Pass parent ID to child

@@ -2,7 +2,8 @@
 # Licensed under the Apache License, Version 2.0, see LICENSE for details.
 # SPDX-License-Identifier: Apache-2.0
 
-#!/bin/bash -xe
+#!/bin/bash -x
+set -e
 
 THIS_DIR=$(dirname "$(readlink -f "$0")")
 
