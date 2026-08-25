@@ -1,10 +1,15 @@
 # run-subpipeline.yml
-# FPGA Run Subpipeline - Split into boot, test, and release stages
+# FPGA Run Subpipeline - Spatz jobs fully complete, then Snitch jobs.
+# Stages (not resource_group) enforce the grouping: GitLab never starts a later
+# stage until every job in earlier stages has finished.
 
 stages:
-  - boot
-  - test
-  - release
+  - boot_spatz
+  - test_spatz
+  - release_spatz
+  - boot_snitch
+  - test_snitch
+  - release_snitch
 
 variables:
   # These variables will be passed from the parent pipeline
@@ -31,20 +36,21 @@ variables:
     - pipeline: ${PARENT_PIPELINE_ID}
       job: spatz_bit
       artifacts: true
+    - pipeline: ${PARENT_PIPELINE_ID}
+      job: snitch_bit
+      artifacts: true
 
-# ---- BOOT JOB ----
-# Books FPGA, flashes bitstream, boots Linux, and watches for expected output
-fpga_boot:
-  stage: boot
-  needs:
-    - !reference [.parent_pipeline_needs, needs]
+# ---- BOOT ----
+# Books FPGA, flashes bitstream, boots Linux, and watches for expected output.
+# Parameterize with HERO_ACCEL (spatz | snitch).
+.fpga_boot:
   before_script:
     - set -o pipefail
     - source scripts/setenv.sh
     - mkdir -p ci_logs
   script:
     # Upload the uImage to the remote server
-    - scp buildroot/output/hero-carfield-cmo/images/uImage 129.132.4.165:/srv/tftp/cykoenig/uImage-carfield-spatz-ci-${CI_PIPELINE_ID}
+    - scp buildroot/output/hero-carfield-cmo/images/uImage 129.132.4.165:/srv/tftp/cykoenig/uImage-carfield-${HERO_ACCEL}-ci-${CI_PIPELINE_ID}
     - ${FPGA_SCRIPT} book /tmp/${CI_PIPELINE_ID}.fbk ${BOARD} ${FPGA_HOST}
     # Wait for hwserver to become available
     - sleep 60
@@ -53,16 +59,16 @@ fpga_boot:
     # Set the MAC address
     - source scripts/${XILINX_BOARD_NAME}.sh
     # Get the Carfield repo and bitstream
-    - make hero-carfield-spatz-bit-all-artifacts
+    - make hero-carfield-${HERO_ACCEL}-bit-all-artifacts
     # Flash the board's SPI flash
-    - source platforms/carfield_spatz/env/env-iis.sh
-    - make -C platforms/carfield_spatz venv
-    - sed -i -e "s/\[ .* \]/${XILINX_MAC_ADDR}/" ./platforms/carfield_spatz/sw/boot/mac_address.dtsi
-    - printf "remote-boot = \"129.132.4.165:$USER/uImage-carfield-spatz-ci-${CI_PIPELINE_ID}\";" > ./platforms/carfield_spatz/sw/boot/remote_boot.dtsi
-    - ln -s `realpath buildroot/output/hero-carfield-cmo/images` ./platforms/carfield_spatz/sw/boot/install64
-    - make -C platforms/carfield_spatz car-xil-flash XILINX_BOOT_ETH=1
+    - source platforms/carfield_${HERO_ACCEL}/env/env-iis.sh
+    - make -C platforms/carfield_${HERO_ACCEL} venv
+    - sed -i -e "s/\[ .* \]/${XILINX_MAC_ADDR}/" ./platforms/carfield_${HERO_ACCEL}/sw/boot/mac_address.dtsi
+    - printf "remote-boot = \"129.132.4.165:$USER/uImage-carfield-${HERO_ACCEL}-ci-${CI_PIPELINE_ID}\";" > ./platforms/carfield_${HERO_ACCEL}/sw/boot/remote_boot.dtsi
+    - ln -s `realpath buildroot/output/hero-carfield-cmo/images` ./platforms/carfield_${HERO_ACCEL}/sw/boot/install64
+    - make -C platforms/carfield_${HERO_ACCEL} car-xil-flash XILINX_BOOT_ETH=1
     # Program the boards' bitstream (immediately yield shell to avoid missing TTY output)
-    - make -C platforms/carfield_spatz car-xil-program CARFIELD_CONFIG=carfield_l2dual_spatz_periph &
+    - make -C platforms/carfield_${HERO_ACCEL} car-xil-program CARFIELD_CONFIG=carfield_l2dual_spatz_periph &
     # Start the TTY screen
     - ${FPGA_SCRIPT} starttty /tmp/${CI_PIPELINE_ID}.fbk ci_${CI_PIPELINE_ID} ${FPGA_BAUD} ${FPGA_HOST}
     # Wait for bitstream flash to finish before printing output
@@ -83,14 +89,28 @@ fpga_boot:
     - echo "XILINX_IP=$XILINX_IP" >> fpga_status.env
     - echo "XILINX_BOARD=$XILINX_BOARD" >> fpga_status.env
 
-# ---- TEST JOBS ----
-# Build and run the offload benchmark test
-fpga_test_offload:
-  stage: test
+fpga_boot_spatz:
+  extends: .fpga_boot
+  stage: boot_spatz
   needs:
-    - job: fpga_boot
-      artifacts: true
     - !reference [.parent_pipeline_needs, needs]
+  variables:
+    HERO_ACCEL: spatz
+
+fpga_boot_snitch:
+  extends: .fpga_boot
+  stage: boot_snitch
+  # Run after the Spatz group even if Spatz tests failed (release still ran).
+  when: always
+  needs:
+    - job: fpga_release_spatz
+      artifacts: false
+    - !reference [.parent_pipeline_needs, needs]
+  variables:
+    HERO_ACCEL: snitch
+
+# ---- TEST ----
+.fpga_test_offload:
   before_script:
     - set -o pipefail
     - source scripts/setenv.sh
@@ -101,24 +121,16 @@ fpga_test_offload:
     # Set XILINX_IP etc.
     - source scripts/${XILINX_BOARD_NAME}.sh
     # Make the libhero (device library)
-    - (set -e; cd sw/libhero; make HERO_HOST=cva6 HERO_DEVICE=carfield_spatz_cluster)
+    - (set -e; cd sw/libhero; make HERO_HOST=cva6 HERO_DEVICE=carfield_${HERO_ACCEL}_cluster)
     # Send the first test
-    - (set -e; cd apps/omp/basic/offload_benchmark; HERO_HOST=cva6 HERO_DEVICE=carfield_spatz_cluster make compile_exe; scp *.elf root@$XILINX_IP:/root/offload_benchmark.elf; ssh root@$XILINX_IP "./offload_benchmark.elf")
+    - (set -e; cd apps/omp/basic/offload_benchmark; HERO_HOST=cva6 HERO_DEVICE=carfield_${HERO_ACCEL}_cluster make compile_exe; scp *.elf root@$XILINX_IP:/root/offload_benchmark.elf; ssh root@$XILINX_IP "./offload_benchmark.elf")
   artifacts:
     when: always
     expire_in: 1 week
     paths:
       - ci_logs/
 
-fpga_test_openblas:
-  stage: test
-  needs:
-    - job: fpga_boot
-      artifacts: true
-    # Make sure to run sequentially
-    - job: fpga_test_offload
-      artifacts: false
-    - !reference [.parent_pipeline_needs, needs]
+.fpga_test_openblas:
   before_script:
     - set -o pipefail
     - source scripts/setenv.sh
@@ -130,26 +142,16 @@ fpga_test_openblas:
     # Set XILINX_IP etc.
     - source scripts/${XILINX_BOARD_NAME}.sh
     # Make the libhero (device library)
-    - (set -e; cd sw/libhero; make HERO_HOST=cva6 HERO_DEVICE=carfield_spatz_cluster)
+    - (set -e; cd sw/libhero; make HERO_HOST=cva6 HERO_DEVICE=carfield_${HERO_ACCEL}_cluster)
     # Test in C
-    - (set -e; cd apps/omp/blas/gemm; HERO_HOST=cva6 HERO_DEVICE=carfield_spatz_cluster make compile_exe; scp *.elf root@$XILINX_IP:/root/gemm.elf; scp test_gemm.sh root@$XILINX_IP:/root/test_gemm.sh; ssh root@$XILINX_IP "./test_gemm.sh")
+    - (set -e; cd apps/omp/blas/gemm; HERO_HOST=cva6 HERO_DEVICE=carfield_${HERO_ACCEL}_cluster make compile_exe; scp *.elf root@$XILINX_IP:/root/gemm.elf; scp test_gemm.sh root@$XILINX_IP:/root/test_gemm.sh; ssh root@$XILINX_IP "./test_gemm.sh")
   artifacts:
     when: always
     expire_in: 1 week
     paths:
       - ci_logs/
 
-fpga_test_tflite:
-  stage: test
-  needs:
-    - job: fpga_boot
-      artifacts: true
-    # Make sure to run sequentially
-    - job: fpga_test_offload
-      artifacts: false
-    - job: fpga_test_openblas
-      artifacts: false
-    - !reference [.parent_pipeline_needs, needs]
+.fpga_test_tflite:
   before_script:
     - set -o pipefail
     - source scripts/setenv.sh
@@ -178,24 +180,81 @@ fpga_test_tflite:
     paths:
       - ci_logs/
 
-
-# ---- RELEASE JOB ----
-# Always runs, even if tests fail
-fpga_release:
-  stage: release
+fpga_test_offload_spatz:
+  extends: .fpga_test_offload
+  stage: test_spatz
   needs:
-    - job: fpga_boot
+    - job: fpga_boot_spatz
       artifacts: true
-    - job: fpga_test_offload
-      artifacts: false
-      optional: true
-    - job: fpga_test_openblas
-      artifacts: false
-      optional: true
-    - job: fpga_test_tflite
-      artifacts: false
-      optional: true
     - !reference [.parent_pipeline_needs, needs]
+  variables:
+    HERO_ACCEL: spatz
+
+fpga_test_openblas_spatz:
+  extends: .fpga_test_openblas
+  stage: test_spatz
+  needs:
+    - job: fpga_boot_spatz
+      artifacts: true
+    - job: fpga_test_offload_spatz
+      artifacts: false
+    - !reference [.parent_pipeline_needs, needs]
+  variables:
+    HERO_ACCEL: spatz
+
+fpga_test_tflite_spatz:
+  extends: .fpga_test_tflite
+  stage: test_spatz
+  needs:
+    - job: fpga_boot_spatz
+      artifacts: true
+    - job: fpga_test_offload_spatz
+      artifacts: false
+    - job: fpga_test_openblas_spatz
+      artifacts: false
+    - !reference [.parent_pipeline_needs, needs]
+  variables:
+    HERO_ACCEL: spatz
+
+fpga_test_offload_snitch:
+  extends: .fpga_test_offload
+  stage: test_snitch
+  needs:
+    - job: fpga_boot_snitch
+      artifacts: true
+    - !reference [.parent_pipeline_needs, needs]
+  variables:
+    HERO_ACCEL: snitch
+
+fpga_test_openblas_snitch:
+  extends: .fpga_test_openblas
+  stage: test_snitch
+  needs:
+    - job: fpga_boot_snitch
+      artifacts: true
+    - job: fpga_test_offload_snitch
+      artifacts: false
+    - !reference [.parent_pipeline_needs, needs]
+  variables:
+    HERO_ACCEL: snitch
+
+fpga_test_tflite_snitch:
+  extends: .fpga_test_tflite
+  stage: test_snitch
+  needs:
+    - job: fpga_boot_snitch
+      artifacts: true
+    - job: fpga_test_offload_snitch
+      artifacts: false
+    - job: fpga_test_openblas_snitch
+      artifacts: false
+    - !reference [.parent_pipeline_needs, needs]
+  variables:
+    HERO_ACCEL: snitch
+
+# ---- RELEASE ----
+# Always runs, even if tests fail, so the FPGA is freed before the other group.
+.fpga_release:
   script:
     - echo "Releasing FPGA..."
     - ls -la /tmp/${CI_PIPELINE_ID}.fbk || echo "Booking file not found"
@@ -203,11 +262,49 @@ fpga_release:
     - $(${FPGA_SCRIPT} makevars /tmp/${CI_PIPELINE_ID}.fbk ${FPGA_HOST})
     # Release FPGA and clean up
     - ${FPGA_SCRIPT} release /tmp/${CI_PIPELINE_ID}.fbk ${FPGA_HOST} || echo "Release failed, continuing cleanup"
-    - ssh 129.132.4.165 "rm -f /srv/tftp/cykoenig/uImage-carfield-spatz-ci-${CI_PIPELINE_ID}" || echo "Cleanup failed"
+    - ssh 129.132.4.165 "rm -f /srv/tftp/cykoenig/uImage-carfield-${HERO_ACCEL}-ci-${CI_PIPELINE_ID}" || echo "Cleanup failed"
     - echo "FPGA released successfully"
-  when: always  # This ensures release runs even if previous jobs fail
+  when: always
   artifacts:
     when: always
     expire_in: 1 week
     paths:
       - ci_logs/
+
+fpga_release_spatz:
+  extends: .fpga_release
+  stage: release_spatz
+  needs:
+    - job: fpga_boot_spatz
+      artifacts: true
+    - job: fpga_test_offload_spatz
+      artifacts: false
+      optional: true
+    - job: fpga_test_openblas_spatz
+      artifacts: false
+      optional: true
+    - job: fpga_test_tflite_spatz
+      artifacts: false
+      optional: true
+    - !reference [.parent_pipeline_needs, needs]
+  variables:
+    HERO_ACCEL: spatz
+
+fpga_release_snitch:
+  extends: .fpga_release
+  stage: release_snitch
+  needs:
+    - job: fpga_boot_snitch
+      artifacts: true
+    - job: fpga_test_offload_snitch
+      artifacts: false
+      optional: true
+    - job: fpga_test_openblas_snitch
+      artifacts: false
+      optional: true
+    - job: fpga_test_tflite_snitch
+      artifacts: false
+      optional: true
+    - !reference [.parent_pipeline_needs, needs]
+  variables:
+    HERO_ACCEL: snitch

@@ -109,6 +109,7 @@ linux:
     #  tar -xzf "images/$sdk_name" -C host
     #  popd
   script:
+    - git submodule update --init --recursive sw/libhero
     - git submodule update --init --recursive apps/omp/libs/OpenBLAS
     - git submodule update --init --recursive buildroot/pulp-linux
     # Make sure the Makefile points to the proper path
@@ -156,6 +157,28 @@ spatz_bit:
       # - platforms/carfield_spatz/target/xilinx/out
       - ci_logs/spatz_bit.log
 
+snitch_bit:
+  stage: bitstreams
+  needs: [ init ]
+  before_script:
+    - set -o pipefail
+    - source scripts/setenv.sh
+    - mkdir -p ci_logs
+  script:
+    - |
+      if [ -d platforms/carfield_snitch/snitch/hw/system/snitch_cluster/src/generated ]; then
+        rm -rf platforms/carfield_snitch/snitch/hw/system/snitch_cluster/src/generated
+      fi
+    - make hero-carfield-snitch-bit-all-artifacts >> ci_logs/snitch_bit.log 2> >(tee -a ci_logs/snitch_bit.log >&2)
+  timeout: 12 hours
+  artifacts:
+    when: always
+    expire_in: 1 week
+    paths:
+      # Let artifacts.mk handle this (we anyways need to re-clone the repo in "run" to call flash and program)
+      # - platforms/carfield_spatz/target/xilinx/out
+      - ci_logs/snitch_bit.log
+
 trigger_fpga_run:
   stage: trigger_run
   trigger:
@@ -170,6 +193,8 @@ trigger_fpga_run:
     - job: linux
       artifacts: true
     - job: spatz_bit
+      artifacts: true
+    - job: snitch_bit
       artifacts: true
   variables:
     PARENT_PIPELINE_ID: $CI_PIPELINE_ID  # Pass parent ID to child
