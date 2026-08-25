@@ -21,7 +21,7 @@ fi
 # export UBOOT_ITB=$CVA6_SDK/install64/u-boot.itb
 
 # Add linux-gcc and clang to path
-export PATH=$RISCV/bin:$PATH
+export PATH=$RISCV/bin_toolchain:$PATH
 export PATH=$HERO_INSTALL/bin:$PATH
 
 export HERO_ARTIFACTS_ROOT=/usr/scratch2/wuerzburg/cykoenig/memora/hero

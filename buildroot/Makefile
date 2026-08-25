@@ -26,3 +26,4 @@ output/hero-carfield-cmo $(OUTPUT_BASEDIR)/hero-carfield-cmo: $(EXTERNAL_PATH)/c
 		$(OUTPUT_DIR)/.config \
 		$(EXTERNAL_PATH)/configs/hero-carfield-cmo.fragment
 	$(MAKE_BUILDROOT) O=$(OUTPUT_DIR) olddefconfig
+	[[ ! -L output/hero-carfield-cmo/local.mk ]] && ln -s `realpath local.mk` output/hero-carfield-cmo/local.mk || true
