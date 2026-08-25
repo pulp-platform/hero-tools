@@ -1,0 +1,230 @@
+From 60aad6639ece58b04cff54110bdffa83044ae8b7 Mon Sep 17 00:00:00 2001
+From: Jonas Martin <martinjo@student.ethz.ch>
+Date: Mon, 25 Aug 2025 07:53:57 -0400
+Subject: [PATCH 2/6] Add im2col gemm timing to CONV2D, disable mmap on riscv
+ arch
+
+---
+ tensorflow/lite/CMakeLists.txt                |  2 +
+ .../internal/optimized/conv_timing_patch.h    | 45 +++++++++++++++++++
+ .../internal/optimized/optimized_ops.h        | 30 +++++++++++++
+ .../lite/tools/benchmark/CMakeLists.txt       |  2 +
+ .../lite/tools/benchmark/benchmark_model.cc   | 19 ++++++++
+ .../build_pip_package_with_cmake.sh           |  1 +
+ 6 files changed, 99 insertions(+)
+ create mode 100644 tensorflow/lite/kernels/internal/optimized/conv_timing_patch.h
+
+diff --git a/tensorflow/lite/CMakeLists.txt b/tensorflow/lite/CMakeLists.txt
+index afea20bde30..c0009810972 100644
+--- a/tensorflow/lite/CMakeLists.txt
++++ b/tensorflow/lite/CMakeLists.txt
+@@ -63,6 +63,7 @@ set(CMAKE_PREFIX_PATH
+ 
+ # set(EIGEN_USE_BLAS ON CACHE BOOL "Use BLAS in Eigen")
+ add_compile_definitions(EIGEN_USE_BLAS)
++add_compile_definitions(CONV_TIMING_ENABLED)
+ 
+ include(GNUInstallDirs)
+ include(CMakeDependentOption)
+@@ -822,6 +823,7 @@ add_subdirectory(${TF_SOURCE_DIR}/core/example ${CMAKE_BINARY_DIR}/example_proto
+ 
+ # The benchmark tool.
+ add_subdirectory(${TFLITE_SOURCE_DIR}/tools/benchmark)
++target_compile_definitions(benchmark_model PRIVATE EIGEN_USE_BLAS)
+ 
+ # The label_image example.
+ add_subdirectory(${TFLITE_SOURCE_DIR}/examples/label_image)
+diff --git a/tensorflow/lite/kernels/internal/optimized/conv_timing_patch.h b/tensorflow/lite/kernels/internal/optimized/conv_timing_patch.h
+new file mode 100644
+index 00000000000..caf4e624296
+--- /dev/null
++++ b/tensorflow/lite/kernels/internal/optimized/conv_timing_patch.h
+@@ -0,0 +1,45 @@
++#ifndef CONV_TIMING_H_
++#define CONV_TIMING_H_
++
++#include <chrono>
++#include <iostream>
++#include <map>
++#include <string>
++#include <vector>
++
++// Lightweight timing helper for convolution benchmarking
++class ConvTimer {
++public:
++    static void Start(const char* section) {
++        auto now = std::chrono::high_resolution_clock::now();
++        times_[std::string(section)] = now;
++    }
++    
++    static void Stop(const char* section) {
++        auto now = std::chrono::high_resolution_clock::now();
++        auto it = times_.find(std::string(section));
++        if (it != times_.end()) {
++            auto duration = std::chrono::duration_cast<std::chrono::microseconds>(
++                now - it->second).count();
++            results_.emplace_back(std::string(section), std::chrono::microseconds(duration));
++            times_.erase(it);
++        }
++    }
++    
++    static void PrintSummary() {
++        std::cout << "[CONV_TIMER] ===== SUMMARY =====" << std::endl;
++        for (const auto& [section, duration] : results_) {
++            std::cout << "[CONV_TIMER] " << section << ": " << duration.count() << " us" << std::endl;
++        }
++        results_.clear();
++    }
++    
++private:
++    inline static std::map<std::string, std::chrono::high_resolution_clock::time_point> times_;
++    inline static std::vector<std::pair<std::string, std::chrono::microseconds>> results_;
++};
++
++// Static member definition
++// std::map<std::string, std::chrono::high_resolution_clock::time_point> ConvTimer::times_;
++
++#endif // CONV_TIMING_H_
+diff --git a/tensorflow/lite/kernels/internal/optimized/optimized_ops.h b/tensorflow/lite/kernels/internal/optimized/optimized_ops.h
+index ed89f115fb6..bdec5bf5dd6 100644
+--- a/tensorflow/lite/kernels/internal/optimized/optimized_ops.h
++++ b/tensorflow/lite/kernels/internal/optimized/optimized_ops.h
+@@ -60,6 +60,11 @@ limitations under the License.
+ #include "tensorflow/lite/kernels/internal/transpose_utils.h"
+ #include "tensorflow/lite/kernels/internal/types.h"
+ 
++
++#ifdef CONV_TIMING_ENABLED
++  #include "conv_timing_patch.h"
++#endif
++
+ #if __aarch64__ && __clang__
+ #define TFLITE_SOFTMAX_USE_UINT16_LUT
+ #endif
+@@ -917,6 +922,9 @@ inline void Conv(const ConvParams& params, const RuntimeShape& input_shape,
+                  const float* bias_data, const RuntimeShape& output_shape,
+                  float* output_data, const RuntimeShape& im2col_shape,
+                  float* im2col_data, CpuBackendContext* cpu_backend_context) {
++  #ifdef CONV_TIMING_ENABLED
++    ConvTimer::Start("Total_Conv");
++  #endif
+   const int stride_width = params.stride_width;
+   const int stride_height = params.stride_height;
+   const int dilation_width_factor = params.dilation_width_factor;
+@@ -940,14 +948,26 @@ inline void Conv(const ConvParams& params, const RuntimeShape& input_shape,
+   const bool need_im2col = stride_width != 1 || stride_height != 1 ||
+                            filter_width != 1 || filter_height != 1;
+   if (need_dilated_im2col) {
++    #ifdef CONV_TIMING_ENABLED
++      ConvTimer::Start("DilatedIm2col");
++    #endif
+     DilatedIm2col(params, float_zero_byte, input_shape, input_data,
+                   filter_shape, output_shape, im2col_data);
++    #ifdef CONV_TIMING_ENABLED
++      ConvTimer::Stop("DilatedIm2col");
++    #endif
+     gemm_input_data = im2col_data;
+     gemm_input_shape = &im2col_shape;
+   } else if (need_im2col) {
+     TFLITE_DCHECK(im2col_data);
++    #ifdef CONV_TIMING_ENABLED
++      ConvTimer::Start("Im2col");
++    #endif
+     Im2col(params, filter_height, filter_width, float_zero_byte, input_shape,
+            input_data, im2col_shape, im2col_data);
++    #ifdef CONV_TIMING_ENABLED
++      ConvTimer::Stop("Im2col");
++    #endif
+     gemm_input_data = im2col_data;
+     gemm_input_shape = &im2col_shape;
+   } else {
+@@ -1000,10 +1020,20 @@ inline void Conv(const ConvParams& params, const RuntimeShape& input_shape,
+   gemm_params.bias = bias_data;
+   gemm_params.clamp_min = output_activation_min;
+   gemm_params.clamp_max = output_activation_max;
++  #ifdef CONV_TIMING_ENABLED
++    ConvTimer::Start("cpu_backend_gemm::Gemm");
++  #endif
+   cpu_backend_gemm::Gemm(lhs_params, filter_data, rhs_params, gemm_input_data,
+                          dst_params, output_data, gemm_params,
+                          cpu_backend_context);
++  #ifdef CONV_TIMING_ENABLED
++    ConvTimer::Stop("cpu_backend_gemm::Gemm");
++  #endif
+ #endif  //  defined(TF_LITE_USE_CBLAS) && defined(__APPLE__)
++  #ifdef CONV_TIMING_ENABLED
++    ConvTimer::Stop("Total_Conv");
++    // ConvTimer::PrintSummary();
++  #endif
+ }
+ 
+ inline void HybridConv(const ConvParams& params, float* scaling_factors_ptr,
+diff --git a/tensorflow/lite/tools/benchmark/CMakeLists.txt b/tensorflow/lite/tools/benchmark/CMakeLists.txt
+index 79986f6c0ec..eab52b83426 100644
+--- a/tensorflow/lite/tools/benchmark/CMakeLists.txt
++++ b/tensorflow/lite/tools/benchmark/CMakeLists.txt
+@@ -102,10 +102,12 @@ target_compile_options(benchmark_model
+   PRIVATE
+     ${TFLITE_BENCHMARK_CC_OPTIONS}
+ )
++target_compile_definitions(benchmark_model PRIVATE EIGEN_USE_BLAS)
+ target_include_directories(benchmark_model
+   PUBLIC
+     ${CMAKE_BINARY_DIR}
+ )
+ target_link_libraries(benchmark_model
+     ${TFLITE_BENCHMARK_LIBS}
++    /scratch/msc25f15/hero-tools/sw/libhero/lib/libhero_carfield_snitch_cluster.so
+ )
+diff --git a/tensorflow/lite/tools/benchmark/benchmark_model.cc b/tensorflow/lite/tools/benchmark/benchmark_model.cc
+index 27dd3de3e3b..4c3a81d4ed5 100644
+--- a/tensorflow/lite/tools/benchmark/benchmark_model.cc
++++ b/tensorflow/lite/tools/benchmark/benchmark_model.cc
+@@ -31,6 +31,14 @@ limitations under the License.
+ #include "tensorflow/lite/tools/benchmark/benchmark_utils.h"
+ #include "tensorflow/lite/tools/logging.h"
+ 
++#include "tensorflow/lite/kernels/internal/optimized/conv_timing_patch.h"
++extern "C" {
++    void hero_print_timestamp();
++    void hero_clear_timestamps();
++    void hero_print_perf_device_cycles();
++    void hero_clear_perf_device_cycles();
++} // For hero_print_timestamp and hero_print_perf_device_cycles
++
+ namespace tflite {
+ namespace benchmark {
+ using tensorflow::StatWithPercentiles;
+@@ -273,6 +281,17 @@ StatWithPercentiles<int64_t> BenchmarkModel::Run(int min_num_times,
+   run_stats.OutputToStream(&stream);
+   TFLITE_LOG(INFO) << stream.str() << std::endl;
+ 
++  
++  ConvTimer::PrintSummary();
++  const char* env_var = std::getenv("OPENBLAS_USE_HERO");
++  if (env_var && std::string(env_var) == "1") {
++    hero_print_timestamp();
++    hero_print_perf_device_cycles();
++    hero_clear_timestamps();
++    hero_clear_perf_device_cycles();
++  }
++
++
+   return run_stats;
+ }
+ 
+diff --git a/tensorflow/lite/tools/pip_package/build_pip_package_with_cmake.sh b/tensorflow/lite/tools/pip_package/build_pip_package_with_cmake.sh
+index 1d4cb5d4e88..e6ae5fcab9b 100755
+--- a/tensorflow/lite/tools/pip_package/build_pip_package_with_cmake.sh
++++ b/tensorflow/lite/tools/pip_package/build_pip_package_with_cmake.sh
+@@ -156,6 +156,7 @@ case "${TENSORFLOW_TARGET}" in
+       -DTFLITE_ENABLE_XNNPACK=OFF \
+       -DTFLITE_ENABLE_RUY=OFF \
+       -DTFLITE_ENABLE_GPU=OFF \
++      -DTFLITE_ENABLE_MMAP=OFF \
+       "${TENSORFLOW_LITE_DIR}"
+   ;;
+   *)
+-- 
+2.31.1
+

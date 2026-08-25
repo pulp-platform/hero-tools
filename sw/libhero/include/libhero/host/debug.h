@@ -25,7 +25,7 @@ int get_hero_num_perf_cycles_dev();
 struct PerfCyclesDev* get_hero_perf_cycles_dev();
 
 // Statically allocate timestamps for timing
-#define MAX_TIMESTAMPS 1024
+#define MAX_TIMESTAMPS 1024*20
 // 0 = CSR cycle ; 1 = linux cputime
 #define HERO_TIMESTAMP_MODE 0
 #define NS_PER_SECOND 1000000000

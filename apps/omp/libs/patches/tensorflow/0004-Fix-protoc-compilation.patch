@@ -1,0 +1,100 @@
+From 53040b336c9974b44a1a480b74bc0d8b7b6752ee Mon Sep 17 00:00:00 2001
+From: Cyril Koenig <cyril27koenig@gmail.com>
+Date: Tue, 4 Aug 2026 23:10:29 +0200
+Subject: [PATCH 4/6] Fix protoc compilation
+
+---
+ tensorflow/lite/CMakeLists.txt                   | 16 +++++++++++++++-
+ .../lite/tools/cmake/modules/protobuf.cmake      | 15 +++++++++++++--
+ .../pip_package/build_pip_package_with_cmake.sh  |  6 +++---
+ 3 files changed, 31 insertions(+), 6 deletions(-)
+
+diff --git a/tensorflow/lite/CMakeLists.txt b/tensorflow/lite/CMakeLists.txt
+index d10547a79dd..32fe2ef93ec 100644
+--- a/tensorflow/lite/CMakeLists.txt
++++ b/tensorflow/lite/CMakeLists.txt
+@@ -85,7 +85,7 @@ option(TFLITE_KERNEL_TEST "Enable tflite kernel unit test" OFF)
+ if(${CMAKE_CROSSCOMPILING})
+   set(TFLITE_HOST_TOOLS_DIR "" CACHE PATH "Host tools directory")
+   if(TFLITE_HOST_TOOLS_DIR STREQUAL "")
+-    message(FATAL_ERROR "When cross-compiling, some tools need to be available to run on the host (current required tools: flatc). Please specify where those binaries can be found by using -DTFLITE_HOST_TOOLS_DIR=<flatc_dir_path>.")
++    message(FATAL_ERROR "When cross-compiling, some tools need to be available to run on the host (current required tools: flatc, protoc). Please specify where those binaries can be found by using -DTFLITE_HOST_TOOLS_DIR=<host_tools_dir>.")
+   endif()
+ 
+   # Setup the host FlatBuffers compiler.
+@@ -101,6 +101,20 @@ if(${CMAKE_CROSSCOMPILING})
+     message(STATUS "Pre-built 'flatc' compiler for cross-compilation purposes found: ${FLATC_BIN}")
+     set(FLATBUFFERS_FLATC_EXECUTABLE "${FLATC_BIN}")
+   endif()
++
++  # Setup the host Protocol Buffers compiler.
++  set(PROTOC_PATHS
++      ${TFLITE_HOST_TOOLS_DIR}
++      ${TFLITE_HOST_TOOLS_DIR}/bin
++      ${TFLITE_HOST_TOOLS_DIR}/_deps/protobuf-build
++      )
++  find_program(PROTOC_BIN protoc PATHS ${PROTOC_PATHS})
++  if(${PROTOC_BIN} STREQUAL "PROTOC_BIN-NOTFOUND")
++    message(FATAL_ERROR "Host 'protoc' compiler has not been found in the following locations: ${PROTOC_PATHS}")
++  else()
++    message(STATUS "Pre-built 'protoc' compiler for cross-compilation purposes found: ${PROTOC_BIN}")
++    set(TFLITE_HOST_PROTOC_EXECUTABLE "${PROTOC_BIN}")
++  endif()
+ else()
+   set(FLATBUFFERS_FLATC_EXECUTABLE "${CMAKE_BINARY_DIR}/flatbuffers-flatc/bin/flatc")
+   set(FLATC_TARGET "flatbuffers-flatc")
+diff --git a/tensorflow/lite/tools/cmake/modules/protobuf.cmake b/tensorflow/lite/tools/cmake/modules/protobuf.cmake
+index de09cdeda9c..59ed05de7f4 100644
+--- a/tensorflow/lite/tools/cmake/modules/protobuf.cmake
++++ b/tensorflow/lite/tools/cmake/modules/protobuf.cmake
+@@ -30,7 +30,11 @@ set(protobuf_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+ set(protobuf_BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
+ set(protobuf_INSTALL OFF CACHE BOOL "" FORCE)
+ set(protobuf_WITH_ZLIB OFF CACHE BOOL "" FORCE)
+-set(protobuf_BUILD_PROTOC_BINARIES ON CACHE BOOL "" FORCE)
++if(CMAKE_CROSSCOMPILING)
++  set(protobuf_BUILD_PROTOC_BINARIES OFF CACHE BOOL "" FORCE)
++else()
++  set(protobuf_BUILD_PROTOC_BINARIES ON CACHE BOOL "" FORCE)
++endif()
+ 
+ OverridableFetchContent_GetProperties(protobuf)
+ if(NOT protobuf_POPULATED)
+@@ -42,4 +46,11 @@ set(Protobuf_LIBRARIES protobuf::libprotobuf CACHE INTERNAL "")
+ 
+ add_subdirectory(${protobuf_SOURCE_DIR} ${protobuf_BINARY_DIR})
+ 
+-set(Protobuf_PROTOC_EXECUTABLE protoc CACHE INTERNAL "")
++if(CMAKE_CROSSCOMPILING)
++  if(NOT TFLITE_HOST_PROTOC_EXECUTABLE)
++    message(FATAL_ERROR "Cross-compiling requires a host protoc. Build it in TFLITE_HOST_TOOLS_DIR and set TFLITE_HOST_PROTOC_EXECUTABLE.")
++  endif()
++  set(Protobuf_PROTOC_EXECUTABLE "${TFLITE_HOST_PROTOC_EXECUTABLE}" CACHE INTERNAL "")
++else()
++  set(Protobuf_PROTOC_EXECUTABLE protoc CACHE INTERNAL "")
++endif()
+diff --git a/tensorflow/lite/tools/pip_package/build_pip_package_with_cmake.sh b/tensorflow/lite/tools/pip_package/build_pip_package_with_cmake.sh
+index 84e5dcdd209..ac8b5d7cfe0 100755
+--- a/tensorflow/lite/tools/pip_package/build_pip_package_with_cmake.sh
++++ b/tensorflow/lite/tools/pip_package/build_pip_package_with_cmake.sh
+@@ -68,14 +68,14 @@ cp "${TENSORFLOW_LITE_DIR}/python/interpreter.py" \
+ echo "__version__ = '${PACKAGE_VERSION}'" >> "${BUILD_DIR}/tflite_runtime/__init__.py"
+ echo "__git_version__ = '$(git -C "${TENSORFLOW_DIR}" describe)'" >> "${BUILD_DIR}/tflite_runtime/__init__.py"
+ 
+-# Build host tools
+-if [[ "${TENSORFLOW_TARGET}" != "native" ]] && [[ "${TENSORFLOW_TARGET}" != "riscv64" ]]; then
++# Build host tools (flatc must run on the build host during cross-compiles).
++if [[ "${TENSORFLOW_TARGET}" != "native" ]]; then
+   echo "Building for host tools."
+   HOST_BUILD_DIR="${BUILD_DIR}/cmake_build_host"
+   mkdir -p "${HOST_BUILD_DIR}"
+   pushd "${HOST_BUILD_DIR}"
+   cmake "${TENSORFLOW_LITE_DIR}"
+-  cmake --build . --verbose -j ${BUILD_NUM_JOBS} -t flatbuffers-flatc
++  cmake --build . --verbose -j ${BUILD_NUM_JOBS} -t flatbuffers-flatc protoc
+   popd
+ fi
+ 
+-- 
+2.31.1
+

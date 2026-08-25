@@ -17,3 +17,6 @@
 [submodule "buildroot/pulp-linux"]
 	path = buildroot/pulp-linux
 	url = git@github.com:pulp-platform/pulp-linux.git
+[submodule "apps/omp/libs/tensorflow"]
+	path = apps/omp/libs/tensorflow
+	url = git@iis-git.ee.ethz.ch:hero/tensorflow.git

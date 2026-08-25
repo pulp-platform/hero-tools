@@ -1,0 +1,30 @@
+From 31a675d179d2e2adee850cabe66859a76d82ad33 Mon Sep 17 00:00:00 2001
+From: Cyril Koenig <cyril27koenig@gmail.com>
+Date: Thu, 6 Aug 2026 15:55:55 +0200
+Subject: [PATCH 5/6] fix: Compile with O2
+
+---
+ .../lite/tools/pip_package/build_pip_package_with_cmake.sh     | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/tensorflow/lite/tools/pip_package/build_pip_package_with_cmake.sh b/tensorflow/lite/tools/pip_package/build_pip_package_with_cmake.sh
+index ac8b5d7cfe0..202364eca71 100755
+--- a/tensorflow/lite/tools/pip_package/build_pip_package_with_cmake.sh
++++ b/tensorflow/lite/tools/pip_package/build_pip_package_with_cmake.sh
+@@ -156,11 +156,12 @@ case "${TENSORFLOW_TARGET}" in
+       echo "Set HERO_BUILDROOT to your hero-carfield-cmo output directory." >&2
+       exit 1
+     fi
+-    BUILD_FLAGS=${BUILD_FLAGS:-"${TF_CXX_FLAGS} -I${PYTHON_INCLUDE} -I${PYBIND11_INCLUDE} -I${NUMPY_INCLUDE}"}
++    BUILD_FLAGS=${BUILD_FLAGS:-"-O2 ${TF_CXX_FLAGS} -I${PYTHON_INCLUDE} -I${PYBIND11_INCLUDE} -I${NUMPY_INCLUDE}"}
+     cmake \
+       -DCMAKE_TOOLCHAIN_FILE="${TOOLCHAIN_FILE}" \
+       -DCMAKE_C_FLAGS="${BUILD_FLAGS}" \
+       -DCMAKE_CXX_FLAGS="${BUILD_FLAGS}" \
++      -DCMAKE_BUILD_TYPE=Release \
+       -DCMAKE_SYSTEM_NAME=Linux \
+       -DCMAKE_SYSTEM_PROCESSOR=riscv64 \
+       -DTFLITE_ENABLE_XNNPACK=OFF \
+-- 
+2.31.1
+

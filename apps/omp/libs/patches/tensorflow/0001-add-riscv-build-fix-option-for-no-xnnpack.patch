@@ -1,0 +1,153 @@
+From 959534a808ce437953b3cbf8aada3863caa156eb Mon Sep 17 00:00:00 2001
+From: Jonas Martin <martinjo@student.ethz.ch>
+Date: Thu, 10 Jul 2025 10:31:41 -0400
+Subject: [PATCH 1/6] add riscv build, fix option for no xnnpack
+
+---
+ tensorflow/lite/CMakeLists.txt                | 25 ++++++++++++++++---
+ .../interpreter_wrapper.cc                    |  7 +++++-
+ .../lite/tools/cmake/modules/eigen.cmake      |  4 +++
+ .../build_pip_package_with_cmake.sh           | 12 ++++++++-
+ 4 files changed, 42 insertions(+), 6 deletions(-)
+
+diff --git a/tensorflow/lite/CMakeLists.txt b/tensorflow/lite/CMakeLists.txt
+index 3198ec61e0b..afea20bde30 100644
+--- a/tensorflow/lite/CMakeLists.txt
++++ b/tensorflow/lite/CMakeLists.txt
+@@ -60,6 +60,10 @@ set(CMAKE_PREFIX_PATH
+   "${TFLITE_SOURCE_DIR}/tools/cmake/modules"
+   ${CMAKE_PREFIX_PATH}
+ )
++
++# set(EIGEN_USE_BLAS ON CACHE BOOL "Use BLAS in Eigen")
++add_compile_definitions(EIGEN_USE_BLAS)
++
+ include(GNUInstallDirs)
+ include(CMakeDependentOption)
+ option(TFLITE_ENABLE_INSTALL "Enable install rule" OFF)
+@@ -564,6 +568,7 @@ if(TFLITE_ENABLE_XNNPACK)
+   list(APPEND TFLITE_TARGET_PUBLIC_OPTIONS "-DXNNPACK_DELEGATE_USE_LATEST_OPS")
+   list(APPEND TFLITE_TARGET_PUBLIC_OPTIONS "-DXNNPACK_DELEGATE_ENABLE_SUBGRAPH_RESHAPING")
+ endif()
++find_package(fp16_headers REQUIRED)
+ if(TFLITE_ENABLE_EXTERNAL_DELEGATE)
+   populate_tflite_source_vars("delegates/external"
+     TFLITE_DELEGATES_EXTERNAL_SRCS
+@@ -741,6 +746,15 @@ target_link_libraries(tensorflow-lite
+     ${TFLITE_TARGET_DEPENDENCIES}
+ )
+ 
++target_include_directories(tensorflow-lite
++  PUBLIC
++    /scratch/msc25f15/hero-tools/apps/omp/libs/OpenBLAS/install/include
++)
++target_link_libraries(tensorflow-lite
++  PUBLIC
++    /scratch/msc25f15/hero-tools/apps/omp/libs/OpenBLAS/install/lib/libopenblas.so
++)
++
+ if (NOT BUILD_SHARED_LIBS)
+   list(APPEND TFLITE_TARGET_PUBLIC_OPTIONS "-DTFL_STATIC_LIBRARY_BUILD")
+ endif()
+@@ -838,7 +852,10 @@ target_compile_options(_pywrap_tensorflow_interpreter_wrapper
+   PRIVATE ${TFLITE_TARGET_PRIVATE_OPTIONS}
+ )
+ 
+-target_compile_options(xnnpack-delegate
+-  PUBLIC ${TFLITE_TARGET_PUBLIC_OPTIONS}
+-  PRIVATE ${TFLITE_TARGET_PRIVATE_OPTIONS}
+-)
++if(TARGET xnnpack-delegate)
++	target_compile_options(xnnpack-delegate
++	  PUBLIC ${TFLITE_TARGET_PUBLIC_OPTIONS}
++	  PRIVATE ${TFLITE_TARGET_PRIVATE_OPTIONS}
++	)
++endif()
++
+diff --git a/tensorflow/lite/python/interpreter_wrapper/interpreter_wrapper.cc b/tensorflow/lite/python/interpreter_wrapper/interpreter_wrapper.cc
+index 822449a99d7..b5d0177c9f5 100644
+--- a/tensorflow/lite/python/interpreter_wrapper/interpreter_wrapper.cc
++++ b/tensorflow/lite/python/interpreter_wrapper/interpreter_wrapper.cc
+@@ -34,7 +34,9 @@ limitations under the License.
+ #include "tensorflow/lite/core/interpreter.h"
+ #include "tensorflow/lite/core/kernels/register.h"
+ #include "tensorflow/lite/core/model.h"
++#if defined(TFLITE_BUILD_WITH_XNNPACK_DELEGATE)
+ #include "tensorflow/lite/delegates/xnnpack/xnnpack_delegate.h"
++#endif
+ #include "tensorflow/lite/kernels/internal/compatibility.h"
+ #include "tensorflow/lite/kernels/register_ref.h"
+ #include "tensorflow/lite/mutable_op_resolver.h"
+@@ -95,7 +97,7 @@ std::unique_ptr<Interpreter> CreateInterpreter(
+   }
+ 
+   ::tflite::python::ImportNumpy();
+-
++  #if defined(TFLITE_BUILD_WITH_XNNPACK_DELEGATE)
+   TfLiteDelegate* xnnpack_delegate = nullptr;
+   if (default_delegate_latest_features) {
+     auto opts = TfLiteXNNPackDelegateOptionsDefault();
+@@ -104,14 +106,17 @@ std::unique_ptr<Interpreter> CreateInterpreter(
+     opts.num_threads = num_threads;
+     xnnpack_delegate = TfLiteXNNPackDelegateCreate(&opts);
+   }
++  #endif
+   std::unique_ptr<Interpreter> interpreter;
+   InterpreterOptions options;
+   options.SetPreserveAllTensors(preserve_all_tensors);
+   options.SetDisableDelegateClustering(disable_delegate_clustering);
+   InterpreterBuilder builder(*model, resolver, &options);
++  #if defined(TFLITE_BUILD_WITH_XNNPACK_DELEGATE)
+   if (default_delegate_latest_features) {
+     builder.AddDelegate(xnnpack_delegate);
+   }
++  #endif
+   builder.SetNumThreads(num_threads);
+   if (builder(&interpreter) != kTfLiteOk) {
+     return nullptr;
+diff --git a/tensorflow/lite/tools/cmake/modules/eigen.cmake b/tensorflow/lite/tools/cmake/modules/eigen.cmake
+index cf73d72fb32..442c4ce82ed 100644
+--- a/tensorflow/lite/tools/cmake/modules/eigen.cmake
++++ b/tensorflow/lite/tools/cmake/modules/eigen.cmake
+@@ -99,4 +99,8 @@ set(EIGEN_TEST_SYCL OFF CACHE BOOL "Disable Sycl test")
+ set(EIGEN_SYCL_TRISYCL OFF CACHE BOOL "Disable triSYCL test")
+ # Make sure only MPL2.0 or more permissively licensed code is included.
+ add_compile_definitions(EIGEN_MPL2_ONLY)
++
++set(EIGEN_BUILD_BLAS=OFF CACHE BOOl "Disable building eigens own blas library")
++set(EIGEN_BUILD_LAPACK=OFF CACHE BOOL "Disable building eigens own lapack library")
++
+ add_subdirectory("${eigen_SOURCE_DIR}" "${eigen_BINARY_DIR}")
+diff --git a/tensorflow/lite/tools/pip_package/build_pip_package_with_cmake.sh b/tensorflow/lite/tools/pip_package/build_pip_package_with_cmake.sh
+index 164b83f069b..1d4cb5d4e88 100755
+--- a/tensorflow/lite/tools/pip_package/build_pip_package_with_cmake.sh
++++ b/tensorflow/lite/tools/pip_package/build_pip_package_with_cmake.sh
+@@ -69,7 +69,7 @@ echo "__version__ = '${PACKAGE_VERSION}'" >> "${BUILD_DIR}/tflite_runtime/__init
+ echo "__git_version__ = '$(git -C "${TENSORFLOW_DIR}" describe)'" >> "${BUILD_DIR}/tflite_runtime/__init__.py"
+ 
+ # Build host tools
+-if [[ "${TENSORFLOW_TARGET}" != "native" ]]; then
++if [[ "${TENSORFLOW_TARGET}" != "native" ]] && [[ "${TENSORFLOW_TARGET}" != "riscv64" ]]; then
+   echo "Building for host tools."
+   HOST_BUILD_DIR="${BUILD_DIR}/cmake_build_host"
+   mkdir -p "${HOST_BUILD_DIR}"
+@@ -148,6 +148,16 @@ case "${TENSORFLOW_TARGET}" in
+       -DCMAKE_CXX_FLAGS="${BUILD_FLAGS}" \
+       "${TENSORFLOW_LITE_DIR}"
+     ;;
++  riscv64)
++    BUILD_FLAGS=${BUILD_FLAGS:-"${TF_CXX_FLAGS} -I${PYTHON_INCLUDE} -I${PYBIND11_INCLUDE} -I${NUMPY_INCLUDE}"}
++    cmake \
++      -DCMAKE_C_FLAGS="${BUILD_FLAGS}" \
++      -DCMAKE_CXX_FLAGS="${BUILD_FLAGS}" \
++      -DTFLITE_ENABLE_XNNPACK=OFF \
++      -DTFLITE_ENABLE_RUY=OFF \
++      -DTFLITE_ENABLE_GPU=OFF \
++      "${TENSORFLOW_LITE_DIR}"
++  ;;
+   *)
+     BUILD_FLAGS=${BUILD_FLAGS:-"${TF_CXX_FLAGS} -I${PYTHON_INCLUDE} -I${PYBIND11_INCLUDE} -I${NUMPY_INCLUDE}"}
+     cmake \
+-- 
+2.31.1
+

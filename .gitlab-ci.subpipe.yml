@@ -139,6 +139,46 @@ fpga_test_openblas:
     paths:
       - ci_logs/
 
+fpga_test_tflite:
+  stage: test
+  needs:
+    - job: fpga_boot
+      artifacts: true
+    # Make sure to run sequentially
+    - job: fpga_test_offload
+      artifacts: false
+    - job: fpga_test_openblas
+      artifacts: false
+    - !reference [.parent_pipeline_needs, needs]
+  before_script:
+    - set -o pipefail
+    - source scripts/setenv.sh
+    - mkdir -p ci_logs
+    - export CI_LOG_PATH=`realpath ci_logs`
+  script:
+    # Set XILINX_BOARD etc.
+    - $(${FPGA_SCRIPT} makevars /tmp/${CI_PIPELINE_ID}.fbk ${FPGA_HOST})
+    # Set XILINX_IP etc.
+    - source scripts/${XILINX_BOARD_NAME}.sh
+    # Make tflite
+    - git submodule update --init --recursive apps/omp/libs/tensorflow
+    - export PATH=`pwd`/apps/omp/libs/tensorflow/tensorflow/lite/tools/pip_package/gen/tflite_pip/python3/cmake_build_host/_deps/protobuf-build:$PATH
+    - (set -e; cd apps/omp/libs/tensorflow; git am ../patches/tensorflow/*.patch; PYTHON=python3 BUILD_NUM_JOBS=`nproc` ./tensorflow/lite/tools/pip_package/build_pip_package_with_cmake.sh riscv64 2>&1 | tee ${CI_LOG_PATH}/tflite_cmake.log)
+    - (set -e; cd apps/omp/libs/tensorflow/tensorflow/lite/tools/pip_package/gen/tflite_pip/python3/cmake_build; make -j benchmark_model | tee ${CI_LOG_PATH}/tflite_cmake.log)
+    # Send benchmark_model
+    - (set -e; cd apps/omp/libs/tensorflow/tensorflow/lite/tools/pip_package/gen/tflite_pip/python3/cmake_build; scp tools/benchmark/benchmark_model root@$XILINX_IP:/root)
+    # Export model
+    #- python3 scripts/model_export.py resnet10
+    - curl -L -o resnet18.tflite "https://huggingface.co/litert-community/resnet18/resolve/main/resnet18.tflite?download=true"
+    # Send and evaluate
+    - (set -e; scp resnet18.tflite root@$XILINX_IP:/root/resnet18.tflite; ssh root@$XILINX_IP "LIBHERO_LOG=0 OPENBLAS_USE_HERO=1 HERO_USE_IOMMU=1 ./benchmark_model --graph=resnet18.tflite --enable_op_profiling=true --num_runs=1 --num_threads=1 | tee ${CI_LOG_PATH}/tflite_resnet18.log")
+  artifacts:
+    when: always
+    expire_in: 1 week
+    paths:
+      - ci_logs/
+
+
 # ---- RELEASE JOB ----
 # Always runs, even if tests fail
 fpga_release:
@@ -150,6 +190,9 @@ fpga_release:
       artifacts: false
       optional: true
     - job: fpga_test_openblas
+      artifacts: false
+      optional: true
+    - job: fpga_test_tflite
       artifacts: false
       optional: true
     - !reference [.parent_pipeline_needs, needs]

@@ -1,0 +1,73 @@
+From 800f2a8caf89ade86f06ec7ef5b6a2c6185bd969 Mon Sep 17 00:00:00 2001
+From: Cyril Koenig <cyril27koenig@gmail.com>
+Date: Tue, 4 Aug 2026 23:10:13 +0200
+Subject: [PATCH 3/6] Fix hero paths
+
+---
+ tensorflow/lite/CMakeLists.txt                        |  4 ++--
+ tensorflow/lite/tools/benchmark/CMakeLists.txt        |  2 +-
+ .../tools/pip_package/build_pip_package_with_cmake.sh | 11 +++++++++++
+ 3 files changed, 14 insertions(+), 3 deletions(-)
+
+diff --git a/tensorflow/lite/CMakeLists.txt b/tensorflow/lite/CMakeLists.txt
+index c0009810972..d10547a79dd 100644
+--- a/tensorflow/lite/CMakeLists.txt
++++ b/tensorflow/lite/CMakeLists.txt
+@@ -749,11 +749,11 @@ target_link_libraries(tensorflow-lite
+ 
+ target_include_directories(tensorflow-lite
+   PUBLIC
+-    /scratch/msc25f15/hero-tools/apps/omp/libs/OpenBLAS/install/include
++    ${CMAKE_SOURCE_DIR}/../../../../../../buildroot/output/hero-carfield-cmo/build/openblas-custom/
+ )
+ target_link_libraries(tensorflow-lite
+   PUBLIC
+-    /scratch/msc25f15/hero-tools/apps/omp/libs/OpenBLAS/install/lib/libopenblas.so
++    ${CMAKE_SOURCE_DIR}/../../../../../../buildroot/output/hero-carfield-cmo/build/openblas-custom/libopenblas.so
+ )
+ 
+ if (NOT BUILD_SHARED_LIBS)
+diff --git a/tensorflow/lite/tools/benchmark/CMakeLists.txt b/tensorflow/lite/tools/benchmark/CMakeLists.txt
+index eab52b83426..b68fd9fc17a 100644
+--- a/tensorflow/lite/tools/benchmark/CMakeLists.txt
++++ b/tensorflow/lite/tools/benchmark/CMakeLists.txt
+@@ -109,5 +109,5 @@ target_include_directories(benchmark_model
+ )
+ target_link_libraries(benchmark_model
+     ${TFLITE_BENCHMARK_LIBS}
+-    /scratch/msc25f15/hero-tools/sw/libhero/lib/libhero_carfield_snitch_cluster.so
++    ${CMAKE_SOURCE_DIR}/../../../../../../buildroot/output/hero-carfield-cmo/build/libhero-custom/lib/libhero_carfield_spatz_cluster.so
+ )
+diff --git a/tensorflow/lite/tools/pip_package/build_pip_package_with_cmake.sh b/tensorflow/lite/tools/pip_package/build_pip_package_with_cmake.sh
+index e6ae5fcab9b..84e5dcdd209 100755
+--- a/tensorflow/lite/tools/pip_package/build_pip_package_with_cmake.sh
++++ b/tensorflow/lite/tools/pip_package/build_pip_package_with_cmake.sh
+@@ -149,14 +149,25 @@ case "${TENSORFLOW_TARGET}" in
+       "${TENSORFLOW_LITE_DIR}"
+     ;;
+   riscv64)
++    HERO_BUILDROOT="${HERO_BUILDROOT:-${TENSORFLOW_DIR}/../../../../buildroot/output/hero-carfield-cmo}"
++    TOOLCHAIN_FILE="${HERO_BUILDROOT}/host/share/buildroot/toolchainfile.cmake"
++    if [[ ! -f "${TOOLCHAIN_FILE}" ]]; then
++      echo "Buildroot toolchain not found: ${TOOLCHAIN_FILE}" >&2
++      echo "Set HERO_BUILDROOT to your hero-carfield-cmo output directory." >&2
++      exit 1
++    fi
+     BUILD_FLAGS=${BUILD_FLAGS:-"${TF_CXX_FLAGS} -I${PYTHON_INCLUDE} -I${PYBIND11_INCLUDE} -I${NUMPY_INCLUDE}"}
+     cmake \
++      -DCMAKE_TOOLCHAIN_FILE="${TOOLCHAIN_FILE}" \
+       -DCMAKE_C_FLAGS="${BUILD_FLAGS}" \
+       -DCMAKE_CXX_FLAGS="${BUILD_FLAGS}" \
++      -DCMAKE_SYSTEM_NAME=Linux \
++      -DCMAKE_SYSTEM_PROCESSOR=riscv64 \
+       -DTFLITE_ENABLE_XNNPACK=OFF \
+       -DTFLITE_ENABLE_RUY=OFF \
+       -DTFLITE_ENABLE_GPU=OFF \
+       -DTFLITE_ENABLE_MMAP=OFF \
++      -DTFLITE_HOST_TOOLS_DIR="${HOST_BUILD_DIR}" \
+       "${TENSORFLOW_LITE_DIR}"
+   ;;
+   *)
+-- 
+2.31.1
+
