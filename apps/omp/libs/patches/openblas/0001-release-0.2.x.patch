@@ -1,0 +1,3587 @@
+From d1a025a9b0b13d7f1b9c3a8bda5214c59b18b544 Mon Sep 17 00:00:00 2001
+From: Cyril Koenig <cyril27koenig@gmail.com>
+Date: Sun, 19 Jan 2025 12:21:07 +0100
+Subject: [PATCH] release: 0.2.x
+
+Support for GeMM and GeMV for Snitch and Spatz clusters.
+---
+ .gitignore                             |    3 +
+ Makefile                               |   34 +-
+ Makefile.hero                          |   37 +
+ Makefile.install                       |    5 +-
+ Makefile.riscv64                       |    2 +-
+ Makefile.system                        |   61 +-
+ Makefile.tail                          |    6 +-
+ README.md                              |    6 +
+ cblas.h                                |    3 +
+ common.h                               |    7 +
+ driver/level3/Makefile                 |   76 +-
+ driver/level3/gemm.c                   |    4 +
+ driver/level3/level3.c                 |   38 +
+ driver/level3/level3_hero.c            |  226 +++++
+ driver/level3/level3_hero_dev_common.c | 1091 ++++++++++++++++++++++++
+ driver/level3/level3_hero_dev_common.h |   18 +
+ driver/level3/level3_hero_mem.c        |   24 +
+ driver/level3/level3_hero_mem.h        |   20 +
+ driver/others/Makefile                 |    8 +
+ driver/others/hero_defines.h           |   85 ++
+ driver/others/hero_init.c              |   16 +
+ driver/others/hero_mem.c               |  234 +++++
+ driver/others/hero_mem.h               |   35 +
+ exports/Makefile                       |    7 +-
+ interface/gemm.c                       |   91 +-
+ kernel/Makefile.L2                     |   26 +-
+ kernel/riscv64/gemv_n.c                |    8 +
+ kernel/riscv64/gemv_n_hero.c           |  234 +++++
+ kernel/riscv64/gemv_t.c                |   13 +
+ kernel/riscv64/gemv_t_hero.c           |  731 ++++++++++++++++
+ 30 files changed, 3079 insertions(+), 70 deletions(-)
+ create mode 100644 Makefile.hero
+ create mode 100644 driver/level3/level3_hero.c
+ create mode 100644 driver/level3/level3_hero_dev_common.c
+ create mode 100644 driver/level3/level3_hero_dev_common.h
+ create mode 100644 driver/level3/level3_hero_mem.c
+ create mode 100644 driver/level3/level3_hero_mem.h
+ create mode 100644 driver/others/hero_defines.h
+ create mode 100644 driver/others/hero_init.c
+ create mode 100644 driver/others/hero_mem.c
+ create mode 100644 driver/others/hero_mem.h
+ create mode 100644 kernel/riscv64/gemv_n_hero.c
+ create mode 100644 kernel/riscv64/gemv_t_hero.c
+
+diff --git a/.gitignore b/.gitignore
+index 8294da4d4..78e9e859c 100644
+--- a/.gitignore
++++ b/.gitignore
+@@ -4,8 +4,10 @@
+ *.dylib
+ *.def
+ *.o
++*.ll
+ *.out
+ *.tmp
++*.log
+ lapack-3.1.1
+ lapack-3.1.1.tgz
+ lapack-3.4.1
+@@ -110,3 +112,4 @@ CMakeCache.txt
+ CMakeFiles/*
+ .vscode
+ **/__pycache__
++install/*
+diff --git a/Makefile b/Makefile
+index fa210ad72..5025282df 100644
+--- a/Makefile
++++ b/Makefile
+@@ -162,23 +162,23 @@ endif
+ endif
+ 
+ tests : shared
+-ifeq ($(NOFORTRAN), $(filter 0,$(NOFORTRAN)))
+-	touch $(LIBNAME)
+-ifndef NO_FBLAS
+-	$(MAKE) -C test all
+-endif
+-endif
+-ifneq ($(ONLY_CBLAS), 1)
+-	$(MAKE) -C utest all
+-endif
+-ifneq ($(NO_CBLAS), 1)
+-ifneq ($(ONLY_CBLAS), 1)
+-	$(MAKE) -C ctest all
+-endif
+-ifeq ($(CPP_THREAD_SAFETY_TEST), 1)
+-	$(MAKE) -C cpp_thread_test all
+-endif
+-endif
++# ifeq ($(NOFORTRAN), $(filter 0,$(NOFORTRAN)))
++# 	touch $(LIBNAME)
++# ifndef NO_FBLAS
++# 	$(MAKE) -C test all
++# endif
++# endif
++# ifneq ($(ONLY_CBLAS), 1)
++# 	$(MAKE) -C utest all
++# endif
++# ifneq ($(NO_CBLAS), 1)
++# ifneq ($(ONLY_CBLAS), 1)
++# 	$(MAKE) -C ctest all
++# endif
++# ifeq ($(CPP_THREAD_SAFETY_TEST), 1)
++# 	$(MAKE) -C cpp_thread_test all
++# endif
++# endif
+ 
+ libs :
+ ifeq ($(CORE), UNKNOWN)
+diff --git a/Makefile.hero b/Makefile.hero
+new file mode 100644
+index 000000000..524f287bc
+--- /dev/null
++++ b/Makefile.hero
+@@ -0,0 +1,37 @@
++HERO_DEVICE ?= unknown
++HERO_HOST   ?= unknown
++HERO_ROOT   ?=
++
++.PHONY: all install
++
++all:
++	$(MAKE) V=1 HOSTCC=gcc TARGET=RISCV64_GENERIC CC=clang FC= NOFORTRAN=1 SMP= NO_LAPACK=1 \
++	NO_STATIC=1 NO_SHARED= \
++	CFLAGS_HERO="$(CFLAGS)" \
++	CFLAGS_HERO_OMP="$(CFLAGS_OMP)" \
++	LDFLAGS="$(LDFLAGS) $(CFLAGS_OMP)" \
++	COB_HERO_TARGETS="$(COB_TARGETS)" \
++	all
++
++install: all
++	mkdir -p install
++	$(MAKE) V=1 HOSTCC=gcc TARGET=RISCV64_GENERIC CC=clang FC= NOFORTRAN=1 SMP= NO_LAPACK=1 \
++	NO_STATIC=1 NO_SHARED= \
++	CFLAGS_HERO="$(CFLAGS)" \
++	CFLAGS_HERO_OMP="$(CFLAGS_OMP)" \
++	LDFLAGS="$(LDFLAGS) $(CFLAGS_OMP)" \
++	COB_HERO_TARGETS="$(COB_TARGETS)" \
++	PREFIX="./install" \
++	install
++	# Create a dedicated pkgconfig file
++	sed 's/Name: openblas/Name: openblas_hero/g' install/lib/pkgconfig/openblas.pc > install/lib/pkgconfig/openblas_hero.pc
++
++# This is called cleann because clean exists in default.mk
++cleann:
++	$(MAKE) clean
++
++clean-hero-parts:
++	rm -f driver/level3/*.ll
++
++
++-include $(HERO_ROOT)/apps/omp/common/default.mk
+diff --git a/Makefile.install b/Makefile.install
+index 00266b26e..e2a2a4128 100644
+--- a/Makefile.install
++++ b/Makefile.install
+@@ -42,10 +42,7 @@ endif
+ .PHONY : install
+ .NOTPARALLEL : install
+ 
+-lib.grd :
+-	$(error OpenBLAS: Please run "make" firstly)
+-
+-install : 	lib.grd
++install:
+ 	@-mkdir -p "$(DESTDIR)$(PREFIX)"
+ 	@-mkdir -p "$(DESTDIR)$(OPENBLAS_INCLUDE_DIR)"
+ 	@-mkdir -p "$(DESTDIR)$(OPENBLAS_LIBRARY_DIR)"
+diff --git a/Makefile.riscv64 b/Makefile.riscv64
+index 9f6e48b7a..c1fc6860c 100644
+--- a/Makefile.riscv64
++++ b/Makefile.riscv64
+@@ -15,6 +15,6 @@ CCOMMON_OPT += -march=rv64imafdcv -mabi=lp64d
+ FCOMMON_OPT += -march=rv64imafdcv -mabi=lp64d
+ endif
+ ifeq ($(CORE), RISCV64_GENERIC)
+-CCOMMON_OPT += -march=rv64imafdc -mabi=lp64d
++CCOMMON_OPT += $(CFLAGS_HERO)
+ FCOMMON_OPT += -march=rv64imafdc -mabi=lp64d
+ endif
+diff --git a/Makefile.system b/Makefile.system
+index 4cd4e4a1c..217d1b200 100644
+--- a/Makefile.system
++++ b/Makefile.system
+@@ -9,6 +9,65 @@ ifndef TOPDIR
+ TOPDIR = . 
+ endif
+ 
++# Hero sources
++BLASOBJS_HERO = \
++				../kernel/sgemv_n_hero.hero-out.ll \
++				../kernel/dgemv_n_hero.hero-out.ll \
++				../kernel/sgemv_t_hero.hero-out.ll \
++				../kernel/dgemv_t_hero.hero-out.ll \
++				../driver/level3/dgemm_nn.hero-out.ll \
++				../driver/level3/dgemm_nt.hero-out.ll \
++				../driver/level3/dgemm_tn.hero-out.ll \
++				../driver/level3/dgemm_tt.hero-out.ll \
++				../driver/level3/sgemm_nn.hero-out.ll \
++				../driver/level3/sgemm_nt.hero-out.ll \
++				../driver/level3/sgemm_tn.hero-out.ll \
++				../driver/level3/sgemm_tt.hero-out.ll \
++				../driver/level3/level3_hero_dev_common.hero-out.ll \
++				../driver/others/openblas_hero_mem.hero-out.ll \
++				../driver/others/openblas_hero_init.hero-out.ll
++
++CFLAGS_HERO_OMP ?= -fopenmp=libomp -fopenmp-targets=riscv32-hero-hero1-elf
++
++COB_HERO = $(HERO_INSTALL)/bin/clang-offload-bundler
++COB_HERO_TARGETS =
++HOP_HERO = $(HERO_INSTALL)/bin/hc-omp-pass
++
++%.hero-in.ll:
++	$(CC) -c -emit-llvm -S $(CFLAGS_HERO_OMP) $(CFLAGS) $(CFLAGS_$(*F)) $< -o $@
++
++%.hero-host.TMP1.ll %.hero-hero1.TMP1.ll: %.hero-in.ll
++	$(COB_HERO) -inputs=$< -outputs="$*.hero-host.TMP1.ll,$*.hero-hero1.TMP1.ll" \
++	 -type=ll -targets="$(COB_HERO_TARGETS)" -unbundle
++
++%.TMP2.ll: %.TMP1.ll
++	LLVM_INSTALL=$(HERO_INSTALL) $(HOP_HERO) $< OmpKernelWrapper "HERCULES-omp-kernel-wrapper" $@
++
++%.TMP3.ll: %.TMP2.ll
++	LLVM_INSTALL=$(HERO_INSTALL) $(HOP_HERO) $< OmpHostPointerLegalizer "HERCULES-omp-host-pointer-legalizer" $@
++
++HERO_COMMA = ,
++HERO_SPACE = $() $()
++
++%.hero-out.ll: %.hero-host.TMP2.ll %.hero-hero1.TMP3.ll
++	$(COB_HERO) -inputs="$(subst $(HERO_SPACE),$(HERO_COMMA),$(^))" -outputs=$@ -type=ll -targets="$(COB_HERO_TARGETS)"
++
++level3_hero_dev_common.hero-in.ll: level3_hero_dev_common.c level3_hero_dev_common.h
++
++define register_hero_kernel =
++$(1).hero-in.ll : $(2)
++
++$(1)$(TSUFFIX).$(SUFFIX) : $(1).hero-out.ll
++	touch $$(@)
++
++$(1)$(TPSUFFIX).$(PSUFFIX) : $(1).hero-out.ll
++	touch $$(@)
++
++CFLAGS_$(notdir $(1)) = $(3)
++endef
++
++
++
+ ifndef RELAPACK_REPLACE
+ RELAPACK_REPLACE=0
+ endif
+@@ -1563,7 +1622,7 @@ ifneq ($(C_COMPILER), SUN)
+ CCOMMON_OPT     += -UASMNAME -UASMFNAME -UNAME -UCNAME -UCHAR_NAME -UCHAR_CNAME
+ endif
+ endif
+-CCOMMON_OPT	+= -DASMNAME=$(FU)$(*F) -DASMFNAME=$(FU)$(*F)$(BU) -DNAME=$(*F)$(BU) -DCNAME=$(*F) -DCHAR_NAME=\"$(*F)$(BU)\" -DCHAR_CNAME=\"$(*F)\"
++CCOMMON_OPT	+= -DASMNAME=$(FU)$(*F) -DASMFNAME=$(FU)$(*F)$(BU) -DNAME=$(*F)$(BU) -DCNAME=$(*F) -DCNAMEKERN=$(*F)_kern -hero1-DCNAMEKERN=$(*F)_kern -DCHAR_NAME=\"$(*F)$(BU)\" -DCHAR_CNAME=\"$(*F)\"
+ 
+ ifeq ($(CORE), PPC440)
+ CCOMMON_OPT	+= -DALLOC_QALLOC
+diff --git a/Makefile.tail b/Makefile.tail
+index 54ba649db..3ca41f643 100644
+--- a/Makefile.tail
++++ b/Makefile.tail
+@@ -43,7 +43,8 @@ $(XBLASOBJS_P) : override CFLAGS += -DPROFILE $(COMMON_PROF)
+ $(SBEXTOBJS_P) : override CFLAGS += -DPROFILE $(COMMON_PROF)
+ 
+ libs    :: $(BLASOBJS) $(COMMONOBJS)
+-	$(AR) $(ARFLAGS) -ru $(TOPDIR)/$(LIBNAME) $^
++	@echo Not adding hero objs to .a: $(notdir $(BLASOBJS_HERO:%.hero-out.ll=%.$(SUFFIX)))
++	$(AR) $(ARFLAGS) -ru $(TOPDIR)/$(LIBNAME) $(filter-out $(notdir $(BLASOBJS_HERO:%.hero-out.ll=%.$(SUFFIX))),$^)
+ 
+ prof    :: $(BLASOBJS_P) $(COMMONOBJS_P)
+ 	$(AR) $(ARFLAGS) -ru $(TOPDIR)/$(LIBNAME_P) $^
+@@ -621,4 +622,5 @@ clean ::
+ 	params paramd paramc paramz paramq paramx \
+ 	params-ex paramd-ex paramc-ex paramz-ex paramq-ex paramx-ex \
+ 	bench tpp kbench kbench2 \
+-	*.mkl *.sun *.acml *.cxml *.essl *.atlas *.scsl *.mlib *.veclib *.fuji
++	*.mkl *.sun *.acml *.cxml *.essl *.atlas *.scsl *.mlib *.veclib *.fuji \
++	*.ll 
+diff --git a/README.md b/README.md
+index b52e48564..7560a0b09 100644
+--- a/README.md
++++ b/README.md
+@@ -1,5 +1,11 @@
+ # OpenBLAS
+ 
++## HeroSDK
++This is a WIP fork of [OpenBLAS](https://github.com/xianyi/OpenBLAS) intended to be used together with [HeroSDK](https://iis-git.ee.ethz.ch/hero/hero-tools). Check the HeroSDK repository for instructions on how to build and use it.
++It contains some modified kernels(e.g GEMM) to improve performance on PULP based HW systems. 
++
++##
++
+ [![Join the chat at https://gitter.im/xianyi/OpenBLAS](https://badges.gitter.im/Join%20Chat.svg)](https://gitter.im/xianyi/OpenBLAS?utm_source=badge&utm_medium=badge&utm_campaign=pr-badge&utm_content=badge)
+ 
+ Travis CI: [![Build Status](https://travis-ci.com/xianyi/OpenBLAS.svg?branch=develop)](https://travis-ci.com/xianyi/OpenBLAS)
+diff --git a/cblas.h b/cblas.h
+index 097b4303d..161a6a740 100644
+--- a/cblas.h
++++ b/cblas.h
+@@ -9,6 +9,9 @@ extern "C" {
+ 	/* Assume C declarations for C++ */
+ #endif  /* __cplusplus */
+ 
++/* Initalize the device. Call once before using HERO device*/
++void openblas_hero_init(void);
++
+ /*Set the number of threads on runtime.*/
+ void openblas_set_num_threads(int num_threads);
+ void goto_set_num_threads(int num_threads);
+diff --git a/common.h b/common.h
+index b8bac1ad2..775f0ec08 100644
+--- a/common.h
++++ b/common.h
+@@ -373,6 +373,13 @@ typedef int blasint;
+ #endif
+ 
+ 
++#if defined(ARCH_RISCV64)
++#ifndef YIELDING
++#define YIELDING        __asm__ __volatile__ ("nop;nop;nop;nop;nop;nop;nop;nop;\n");
++#endif
++#endif
++
++
+ #ifdef __EMSCRIPTEN__
+ #define YIELDING
+ #endif
+diff --git a/driver/level3/Makefile b/driver/level3/Makefile
+index c30483842..5df5f1561 100644
+--- a/driver/level3/Makefile
++++ b/driver/level3/Makefile
+@@ -355,29 +355,42 @@ sbgemm_tn.$(SUFFIX) : gemm.c level3.c ../../param.h
+ sbgemm_tt.$(SUFFIX) : gemm.c level3.c ../../param.h
+ 	$(CC) $(CFLAGS) $(BLOCKS) -c -DHALF -UDOUBLE -UCOMPLEX -DTT $< -o $(@F)
+ 
+-sgemm_nn.$(SUFFIX) : gemm.c level3.c ../../param.h
+-	$(CC) $(CFLAGS) $(BLOCKS) -c -UDOUBLE -UCOMPLEX -DNN $< -o $(@F)
++$(eval $(call register_hero_kernel,sgemm_nn,gemm.c level3.c level3_hero.c ../../param.h level3_hero_dev_common.hero-out.ll,-UDOUBLE -UCOMPLEX -DNN))
+ 
+-sgemm_nt.$(SUFFIX) : gemm.c level3.c ../../param.h
+-	$(CC) $(CFLAGS) $(BLOCKS) -c -UDOUBLE -UCOMPLEX -DNT $< -o $(@F)
++$(eval $(call register_hero_kernel,sgemm_nt,gemm.c level3.c level3_hero.c ../../param.h level3_hero_dev_common.hero-out.ll,-UDOUBLE -UCOMPLEX -DNT))
+ 
+-sgemm_tn.$(SUFFIX) : gemm.c level3.c ../../param.h
+-	$(CC) $(CFLAGS) $(BLOCKS) -c -UDOUBLE -UCOMPLEX -DTN $< -o $(@F)
++$(eval $(call register_hero_kernel,sgemm_tn,gemm.c level3.c level3_hero.c ../../param.h level3_hero_dev_common.hero-out.ll,-UDOUBLE -UCOMPLEX -DTN))
+ 
+-sgemm_tt.$(SUFFIX) : gemm.c level3.c ../../param.h
+-	$(CC) $(CFLAGS) $(BLOCKS) -c -UDOUBLE -UCOMPLEX -DTT $< -o $(@F)
++$(eval $(call register_hero_kernel,sgemm_tt,gemm.c level3.c level3_hero.c ../../param.h level3_hero_dev_common.hero-out.ll,-UDOUBLE -UCOMPLEX -DTT))
+ 
+-dgemm_nn.$(SUFFIX) : gemm.c level3.c ../../param.h
+-	$(CC) $(CFLAGS) $(BLOCKS) -c -DDOUBLE -UCOMPLEX -DNN $< -o $(@F)
++# sgemm_nn.$(SUFFIX) : gemm.c level3.c ../../param.h
++# 	$(CC) $(CFLAGS) $(BLOCKS) -c -UDOUBLE -UCOMPLEX -DNN $< -o $(@F)
+ 
+-dgemm_nt.$(SUFFIX) : gemm.c level3.c ../../param.h
+-	$(CC) $(CFLAGS) $(BLOCKS) -c -DDOUBLE -UCOMPLEX -DNT $< -o $(@F)
++# sgemm_nt.$(SUFFIX) : gemm.c level3.c ../../param.h
++# 	$(CC) $(CFLAGS) $(BLOCKS) -c -UDOUBLE -UCOMPLEX -DNT $< -o $(@F)
+ 
+-dgemm_tn.$(SUFFIX) : gemm.c level3.c ../../param.h
+-	$(CC) $(CFLAGS) $(BLOCKS) -c -DDOUBLE -UCOMPLEX -DTN $< -o $(@F)
++# sgemm_tn.$(SUFFIX) : gemm.c level3.c ../../param.h
++# 	$(CC) $(CFLAGS) $(BLOCKS) -c -UDOUBLE -UCOMPLEX -DTN $< -o $(@F)
+ 
+-dgemm_tt.$(SUFFIX) : gemm.c level3.c ../../param.h
+-	$(CC) $(CFLAGS) $(BLOCKS) -c -DDOUBLE -UCOMPLEX -DTT $< -o $(@F)
++# sgemm_tt.$(SUFFIX) : gemm.c level3.c ../../param.h
++# 	$(CC) $(CFLAGS) $(BLOCKS) -c -UDOUBLE -UCOMPLEX -DTT $< -o $(@F)
++
++$(eval $(call register_hero_kernel,dgemm_nn,gemm.c level3.c level3_hero.c ../../param.h level3_hero_dev_common.hero-out.ll,-DDOUBLE -UCOMPLEX -DNN))
++
++$(eval $(call register_hero_kernel,dgemm_nt,gemm.c level3.c level3_hero.c ../../param.h level3_hero_dev_common.hero-out.ll,-DDOUBLE -UCOMPLEX -DNT))
++
++$(eval $(call register_hero_kernel,dgemm_tn,gemm.c level3.c level3_hero.c ../../param.h level3_hero_dev_common.hero-out.ll,-DDOUBLE -UCOMPLEX -DTN))
++
++$(eval $(call register_hero_kernel,dgemm_tt,gemm.c level3.c level3_hero.c ../../param.h level3_hero_dev_common.hero-out.ll,-DDOUBLE -UCOMPLEX -DTT))
++
++# dgemm_nt.$(SUFFIX) : gemm.c level3.c ../../param.h
++# 	$(CC) $(CFLAGS) $(BLOCKS) -c -DDOUBLE -UCOMPLEX -DNT $< -o $(@F)
++
++# dgemm_tn.$(SUFFIX) : gemm.c level3.c ../../param.h
++# 	$(CC) $(CFLAGS) $(BLOCKS) -c -DDOUBLE -UCOMPLEX -DTN $< -o $(@F)
++
++# dgemm_tt.$(SUFFIX) : gemm.c level3.c ../../param.h
++# 	$(CC) $(CFLAGS) $(BLOCKS) -c -DDOUBLE -UCOMPLEX -DTT $< -o $(@F)
+ 
+ qgemm_nn.$(SUFFIX) : gemm.c level3.c ../../param.h
+ 	$(CC) $(CFLAGS) $(BLOCKS) -c -DXDOUBLE -UCOMPLEX -DNN $< -o $(@F)
+@@ -2747,29 +2760,26 @@ sbgemm_tn.$(PSUFFIX) : gemm.c level3.c ../../param.h
+ sbgemm_tt.$(PSUFFIX) : gemm.c level3.c ../../param.h
+ 	$(CC) $(PFLAGS) $(BLOCKS) -c -DHALF -UDOUBLE -UCOMPLEX -DTT $< -o $(@F)
+ 
+-sgemm_nn.$(PSUFFIX) : gemm.c level3.c ../../param.h
+-	$(CC) $(PFLAGS) $(BLOCKS) -c -UDOUBLE -UCOMPLEX -DNN $< -o $(@F)
+-
+-sgemm_nt.$(PSUFFIX) : gemm.c level3.c ../../param.h
+-	$(CC) $(PFLAGS) $(BLOCKS) -c -UDOUBLE -UCOMPLEX -DNT $< -o $(@F)
++# sgemm_nn.$(PSUFFIX) : gemm.c level3.c ../../param.h
++# 	$(CC) $(PFLAGS) $(BLOCKS) -c -UDOUBLE -UCOMPLEX -DNN $< -o $(@F)
+ 
+-sgemm_tn.$(PSUFFIX) : gemm.c level3.c ../../param.h
+-	$(CC) $(PFLAGS) $(BLOCKS) -c -UDOUBLE -UCOMPLEX -DTN $< -o $(@F)
++# sgemm_nt.$(PSUFFIX) : gemm.c level3.c ../../param.h
++# 	$(CC) $(PFLAGS) $(BLOCKS) -c -UDOUBLE -UCOMPLEX -DNT $< -o $(@F)
+ 
+-sgemm_tt.$(PSUFFIX) : gemm.c level3.c ../../param.h
+-	$(CC) $(PFLAGS) $(BLOCKS) -c -UDOUBLE -UCOMPLEX -DTT $< -o $(@F)
++# sgemm_tn.$(PSUFFIX) : gemm.c level3.c ../../param.h
++# 	$(CC) $(PFLAGS) $(BLOCKS) -c -UDOUBLE -UCOMPLEX -DTN $< -o $(@F)
+ 
+-dgemm_nn.$(PSUFFIX) : gemm.c level3.c ../../param.h
+-	$(CC) $(PFLAGS) $(BLOCKS) -c -DDOUBLE -UCOMPLEX -DNN $< -o $(@F)
++# sgemm_tt.$(PSUFFIX) : gemm.c level3.c ../../param.h
++# 	$(CC) $(PFLAGS) $(BLOCKS) -c -UDOUBLE -UCOMPLEX -DTT $< -o $(@F)
+ 
+-dgemm_nt.$(PSUFFIX) : gemm.c level3.c ../../param.h
+-	$(CC) $(PFLAGS) $(BLOCKS) -c -DDOUBLE -UCOMPLEX -DNT $< -o $(@F)
++# dgemm_nt.$(PSUFFIX) : gemm.c level3.c ../../param.h
++# 	$(CC) $(PFLAGS) $(BLOCKS) -c -DDOUBLE -UCOMPLEX -DNT $< -o $(@F)
+ 
+-dgemm_tn.$(PSUFFIX) : gemm.c level3.c ../../param.h
+-	$(CC) $(PFLAGS) $(BLOCKS) -c -DDOUBLE -UCOMPLEX -DTN $< -o $(@F)
++# dgemm_tn.$(PSUFFIX) : gemm.c level3.c ../../param.h
++# 	$(CC) $(PFLAGS) $(BLOCKS) -c -DDOUBLE -UCOMPLEX -DTN $< -o $(@F)
+ 
+-dgemm_tt.$(PSUFFIX) : gemm.c level3.c ../../param.h
+-	$(CC) $(PFLAGS) $(BLOCKS) -c -DDOUBLE -UCOMPLEX -DTT $< -o $(@F)
++# dgemm_tt.$(PSUFFIX) : gemm.c level3.c ../../param.h
++# 	$(CC) $(PFLAGS) $(BLOCKS) -c -DDOUBLE -UCOMPLEX -DTT $< -o $(@F)
+ 
+ qgemm_nn.$(PSUFFIX) : gemm.c level3.c ../../param.h
+ 	$(CC) $(PFLAGS) $(BLOCKS) -c -DXDOUBLE -UCOMPLEX -DNN $< -o $(@F)
+diff --git a/driver/level3/gemm.c b/driver/level3/gemm.c
+index 2b13da7d7..9203b1a46 100644
+--- a/driver/level3/gemm.c
++++ b/driver/level3/gemm.c
+@@ -36,6 +36,8 @@
+ /* or implied, of The University of Texas at Austin.                 */
+ /*********************************************************************/
+ 
++#ifndef __HERO_DEV
++
+ #include <stdio.h>
+ #include "common.h"
+ 
+@@ -59,6 +61,8 @@
+ #define GEMM_Q 128
+ #endif
+ 
++#endif
++
+ #ifdef THREADED_LEVEL3
+ #include "level3_thread.c"
+ #else
+diff --git a/driver/level3/level3.c b/driver/level3/level3.c
+index b7328876b..7cb58a921 100644
+--- a/driver/level3/level3.c
++++ b/driver/level3/level3.c
+@@ -38,6 +38,31 @@
+ 
+ /* This file is a template for level 3 operation */
+ 
++#include "omp.h"
++
++#ifdef __HERO
++#ifndef __HERO_DEV
++#define __HERO_HOST
++#endif // __HERO_HOST
++#endif // __HERO
++
++#ifdef __HERO_DEV
++#define __HERO
++#if defined(DOUBLE)
++#define FLOAT	double
++#else
++#define FLOAT	float
++#endif
++typedef long BLASLONG;
++#define IFLOAT FLOAT
++#endif // __HERO_DEV
++
++#ifdef __HERO
++#include "level3_hero.c"
++#endif //__HERO
++
++#ifndef __HERO_DEV
++
+ #ifndef BETA_OPERATION
+ #if !defined(XDOUBLE) || !defined(QUAD_PRECISION)
+ #ifndef COMPLEX
+@@ -179,6 +204,7 @@ int CNAME(blas_arg_t *args, BLASLONG *range_m, BLASLONG *range_n,
+ 
+   BLASLONG ls, is, js;
+   BLASLONG min_l, min_i, min_j;
++
+ #if !defined(FUSED_GEMM) || defined(TIMING)
+   BLASLONG jjs, min_jj;
+ #endif
+@@ -226,6 +252,14 @@ int CNAME(blas_arg_t *args, BLASLONG *range_m, BLASLONG *range_n,
+     n_to   = *(((BLASLONG *)range_n) + 1);
+   }
+ 
++  #ifdef __HERO
++  const char *use_hero = getenv("OPENBLAS_USE_HERO");
++  const char *skip_gemm = getenv("OPENBLAS_SKIP_GEMM");
++  if(use_hero && strtol(use_hero, NULL, 10) > 0)
++	  if(!skip_gemm || strtol(skip_gemm, NULL, 10) == 0)
++	  	return CNAMEKERN(M, N, K, alpha, a, lda, b, ldb, beta, c, ldc);
++  #endif
++
+   if (beta) {
+ #if !defined(XDOUBLE) || !defined(QUAD_PRECISION)
+ #ifndef COMPLEX
+@@ -421,3 +455,7 @@ int CNAME(blas_arg_t *args, BLASLONG *range_m, BLASLONG *range_n,
+ 
+   return 0;
+ }
++
++#endif // __HERO_DEV
++
++
+diff --git a/driver/level3/level3_hero.c b/driver/level3/level3_hero.c
+new file mode 100644
+index 000000000..098bc073a
+--- /dev/null
++++ b/driver/level3/level3_hero.c
+@@ -0,0 +1,226 @@
++#include "omp.h"
++
++#include "driver/others/hero_defines.h"
++
++#ifdef DOUBLE
++#if defined(NN)
++#define GEMMDEVFUNCNAME dev_dgemm_nn
++#elif defined(TN)
++#define GEMMDEVFUNCNAME dev_dgemm_tn
++#elif defined(NT)
++#define GEMMDEVFUNCNAME dev_dgemm_nt
++#elif defined(TT)
++#define GEMMDEVFUNCNAME dev_dgemm_tt
++#endif
++#else
++#if defined(NN)
++#define GEMMDEVFUNCNAME dev_sgemm_nn
++#elif defined(TN)
++#define GEMMDEVFUNCNAME dev_sgemm_tn
++#elif defined(NT)
++#define GEMMDEVFUNCNAME dev_sgemm_nt
++#elif defined(TT)
++#define GEMMDEVFUNCNAME dev_sgemm_tt
++#endif
++#endif
++
++#ifdef __HERO_HOST
++
++#else // __HERO_DEV
++
++#pragma omp declare target
++int GEMMDEVFUNCNAME(uint32_t m, uint32_t n, uint32_t k, FLOAT alpha, uint64_t a, uint32_t lda, uint64_t b, uint32_t ldb, FLOAT beta, uint64_t C, uint32_t ldc);
++#pragma omp end declare target
++
++#endif
++
++__attribute__((noinline)) int CNAMEKERN(BLASLONG m, BLASLONG n, BLASLONG k, FLOAT *alpha, IFLOAT *a, BLASLONG lda, IFLOAT *b, BLASLONG ldb, FLOAT *beta, FLOAT *c, BLASLONG ldc) {
++
++  // Addresses used by the cluster
++  uint64_t a_dev_io, b_dev_io, c_dev_io;
++  // Corressponding host addresses
++  FLOAT *a_dev_virt = NULL, *b_dev_virt = NULL, *c_dev_virt = NULL;
++  // Timestamps message
++  char toprint[128];
++  FLOAT alpha_val = *alpha;
++  FLOAT beta_val = *beta;
++
++  const char *bypass_llc = getenv("HERO_BYPASS_LLC");
++
++  // Host preparation
++  #ifdef __HERO_HOST
++  uint transa = 0, transb = 0;
++#if defined(TN) || defined(TT)
++  transa = 1;
++#endif
++#if defined(NT) || defined(TT)
++  transb = 1;
++#endif
++
++printf("Received call to gemm with dtype %s, m=%ld, n=%ld, k=%ld, transa=%d, transb=%d, alpha=%f, beta=%f\n",
++        (sizeof(FLOAT) == sizeof(double)) ? "double" : "float", m, n, k, transa, transb, alpha_val, beta_val);
++
++
++#if !defined(DOUBLE)
++    assert(transa == 0 && transb == 1 && "Only NT transposition operation supported for float32");
++#endif // DOUBLE
++  const char *use_iommu = getenv("HERO_USE_IOMMU");
++  if(use_iommu && strtol(use_iommu, NULL, 10) > 0) {
++    snprintf(toprint, 128, "data_in_map-gemm-%u-%u-%u", m,n,k);
++    hero_add_timestamp(toprint, __func__, 0);
++    
++    // Calculate alignment offsets to fix IOMMU mapping bug
++    uintptr_t a_orig = (uintptr_t)a;
++    uintptr_t b_orig = (uintptr_t)b;
++    uintptr_t c_orig = (uintptr_t)c;
++    
++    uintptr_t a_aligned = ALIGN_DOWN(a_orig, 0x1000);
++    uintptr_t b_aligned = ALIGN_DOWN(b_orig, 0x1000);
++    uintptr_t c_aligned = ALIGN_DOWN(c_orig, 0x1000);
++    
++    size_t a_offset = a_orig - a_aligned;
++    size_t b_offset = b_orig - b_aligned;
++    size_t c_offset = c_orig - c_aligned;
++    
++    pr_debug("Unaligned A: %p, B: %p, C: %p\n", a, b, c);
++    pr_debug("Aligned A: %p, B: %p, C: %p\n", (void*)a_aligned, (void*)b_aligned, (void*)c_aligned);
++    pr_debug("Offsets A: %zu, B: %zu, C: %zu\n", a_offset, b_offset, c_offset);
++
++    // Calculate required sizes including offsets
++    size_t a_size_with_offset = ALIGN_UP(m * k * sizeof(FLOAT) + a_offset, 0x1000);
++    size_t b_size_with_offset = ALIGN_UP(n * k * sizeof(FLOAT) + b_offset, 0x1000);
++    size_t c_size_with_offset = ALIGN_UP(m * n * sizeof(FLOAT) + c_offset, 0x1000);
++
++    // Map the page-aligned regions
++    uintptr_t a_mapped = (uintptr_t)(hero_iommu_map_virt(NULL, a_size_with_offset, (void*)a_aligned));
++    uintptr_t b_mapped = (uintptr_t)(hero_iommu_map_virt(NULL, b_size_with_offset, (void*)b_aligned));
++    uintptr_t c_mapped = (uintptr_t)(hero_iommu_map_virt(NULL, c_size_with_offset, (void*)c_aligned));
++
++    // Add the offsets to get the correct device addresses
++    a_dev_io = a_mapped + a_offset;
++    b_dev_io = b_mapped + b_offset;
++    c_dev_io = c_mapped + c_offset;
++
++    pr_debug("Mapped A: %p, B: %p, C: %p\n", (void*)a_mapped, (void*)b_mapped, (void*)c_mapped);
++    pr_debug("Final device A: %p, B: %p, C: %p\n", (void*)a_dev_io, (void*)b_dev_io, (void*)c_dev_io);
++
++    // Bypass LLC
++    if(bypass_llc && strtol(bypass_llc, NULL, 10) > 0) {
++      a_dev_io += 0x200000000;
++      b_dev_io += 0x200000000;
++      c_dev_io += 0x200000000;
++    }
++
++    snprintf(toprint, 128, "data_in_flush-gemm-%u-%u-%u", m,n,k);
++    hero_add_timestamp(toprint, __func__, 0);
++
++    hero_flush_range(a_orig, m * k * sizeof(FLOAT));
++    hero_flush_range(b_orig, n * k * sizeof(FLOAT));
++    hero_flush_range(c_orig, m * n * sizeof(FLOAT));
++    hero_inval_range(c_orig, m * n * sizeof(FLOAT));
++
++  } else {
++    snprintf(toprint, 128, "data_in_copy-gemm-%u-%u-%u", m,n,k);
++    hero_add_timestamp(toprint, __func__, 0);
++
++    // Allocation
++    a_dev_virt = hero_dev_l3_malloc(NULL, m * k * sizeof(FLOAT),   &a_dev_io);
++    b_dev_virt = hero_dev_l3_malloc(NULL, n * k * sizeof(FLOAT),   &b_dev_io);
++    c_dev_virt = hero_dev_l3_malloc(NULL, m * n * sizeof(FLOAT),   &c_dev_io);
++    // If we are on Milk-V make sure we have a bus address (Todo: Resolve this in libhero)
++    a_dev_io &= 0xffffffff;
++    b_dev_io &= 0xffffffff;
++    c_dev_io &= 0xffffffff;
++
++    // Bypass LLC
++    if(bypass_llc && strtol(bypass_llc, NULL, 10) > 0) {
++      a_dev_io += 0x200000000;
++      b_dev_io += 0x200000000;
++      c_dev_io += 0x200000000;
++    }
++
++    // Copy, Todo: replace by OpenBLAS copy ?
++    memcpy(a_dev_virt, a, m * k * sizeof(FLOAT));
++    memcpy(b_dev_virt, b, n * k * sizeof(FLOAT));
++    memcpy(c_dev_virt, c, m * n * sizeof(FLOAT));
++
++    snprintf(toprint, 128, "data_in_flush-gemm-%u-%u-%u", m,n,k);
++    hero_add_timestamp(toprint, __func__, 0);
++
++    hero_flush_range(a_dev_virt, m * k * sizeof(FLOAT));
++    hero_flush_range(b_dev_virt, n * k * sizeof(FLOAT));
++    hero_flush_range(c_dev_virt, m * n * sizeof(FLOAT));
++    hero_inval_range(c_dev_virt, m * n * sizeof(FLOAT));
++  }
++
++
++  snprintf(toprint, 128, "enter_omp-gemm-%u-%u-%u", m,n,k);
++  hero_add_timestamp(toprint, __func__, 0);
++
++  #endif // __HERO_HOST
++
++  #pragma omp target device(1) map(to:m, n, k, alpha_val, a_dev_io, lda, b_dev_io, ldb, beta_val, c_dev_io, ldc)
++    {
++        (volatile uint32_t) m;
++        (volatile uint32_t) n;
++        (volatile FLOAT)    alpha_val;
++        (volatile uint32_t) k;
++        (volatile uint64_t) a_dev_io;
++        (volatile uint32_t) lda;
++        (volatile uint64_t) b_dev_io;
++        (volatile uint32_t) ldb;
++        (volatile FLOAT)    beta_val;
++        (volatile uint64_t) c_dev_io;
++        (volatile uint32_t) ldc;
++    #ifdef __HERO_DEV
++        GEMMDEVFUNCNAME(m, n, k, alpha_val, a_dev_io, lda, b_dev_io, ldb, beta_val, c_dev_io, ldc);
++    #endif
++    }
++
++  #ifdef __HERO_HOST
++    
++  if(use_iommu && strtol(use_iommu, NULL, 10) > 0) {
++
++  } else {
++    snprintf(toprint, 128, "data_out_copy-gemm-%u-%u-%u", m,n,k);
++    hero_add_timestamp(toprint, __func__, 0);
++
++    memcpy(c, c_dev_virt, m * n * sizeof(FLOAT));
++    hero_dev_l3_free(NULL,   a_dev_virt,   a_dev_io);
++    hero_dev_l3_free(NULL,   b_dev_virt,   b_dev_io);
++    hero_dev_l3_free(NULL,   c_dev_virt,   c_dev_io);
++  }
++
++  snprintf(toprint, 128, "exit_omp-%u-%u-%u", m,n,k);
++  hero_add_timestamp(toprint, __func__, 0);
++
++  #endif // __HERO_HOST
++	return 0;
++}
++
++/////////////////////////
++// Device declarations //
++/////////////////////////
++
++#ifdef __HERO_DEV
++#include "level3_hero_dev_common.h"
++
++#pragma omp declare target
++
++int GEMMDEVFUNCNAME(uint32_t m, uint32_t n, uint32_t k, FLOAT alpha, uint64_t a_dev_io, uint32_t lda, uint64_t b_dev_io, uint32_t ldb, FLOAT beta, uint64_t c_dev_io, uint32_t ldc) {
++    uint32_t trans_a = 0;
++    uint32_t trans_b = 0;
++#if defined(TN) || defined(TT)
++    trans_a = 1;
++#endif
++#if defined(NT) || defined(TT)
++    trans_b = 1;
++#endif
++    union { FLOAT f; uint64_t u; } alpha_u = { .f = alpha };
++    union { FLOAT f; uint64_t u; } beta_u = { .f = beta };
++    return dev_gemm(m, n, k, trans_a, trans_b, sizeof(FLOAT), alpha_u.u, beta_u.u, a_dev_io, lda, b_dev_io, ldb, c_dev_io, ldc);
++}
++
++#pragma omp end declare target
++
++#endif // __HERO_DEV
+diff --git a/driver/level3/level3_hero_dev_common.c b/driver/level3/level3_hero_dev_common.c
+new file mode 100644
+index 000000000..2da63987a
+--- /dev/null
++++ b/driver/level3/level3_hero_dev_common.c
+@@ -0,0 +1,1091 @@
++#include <inttypes.h>
++
++#include "driver/others/hero_defines.h"
++#include "level3_hero_mem.h"
++
++#ifdef __HERO_DEV
++
++#pragma omp declare target
++
++////////////////////////////////////////////////////////////
++// Snitch Cluster
++////////////////////////////////////////////////////////////
++
++#if defined(__HERO_CARFIELD_SNITCH_CLUSTER)
++// Work on a section of l1 memory. Double buffering is not handled here
++// Logical layouts (row-major): A is m x k, B is k x n, C is m x n.
++// If transa/transb, the physical matrix is stored transposed and strides
++// change accordingly. columns(n) must be a multiple of 8 (unroll); no remainder.
++int gemm_fp64_compute_loop(uint32_t m, uint32_t n, uint32_t k, uint32_t transa,
++                           uint32_t transb, double alpha, double beta,
++                           __device double *A, __device double *B,
++                           __device double *C) {
++  (void)alpha; // not applied in this microkernel
++  const uint32_t unroll = 8;
++  const uint32_t n_unroll = n / unroll;
++  const uint32_t ncores = pulp_get_compute_core_count();
++  const uint32_t core_id = pulp_get_core_id();
++  const uint32_t m_base = m / ncores;
++  const uint32_t m_rem = m % ncores;
++  const uint32_t m_per_core = m_base + (core_id < m_rem ? 1 : 0);
++  const uint32_t row_off = core_id * m_base + (core_id < m_rem ? core_id : m_rem);
++
++  // A[row, kk]: !transa -> A[row*k + kk]; transa -> A[kk*m + row]
++  const uint32_t a_k_stride = transa ? m : 1;
++  const uint32_t a_row_stride = transa ? 1 : k;
++  // B[kk, col]: !transb -> B[kk*n + col]; transb -> B[col*k + kk]
++  const uint32_t b_col_stride = transb ? k : 1;
++  const uint32_t b_k_stride = transb ? 1 : n;
++
++  __device double *A_local =
++      transa ? &A[row_off] : &A[row_off * k];
++  __device double *C_local = &C[row_off * n];
++
++  //print_matrix(0, "A", (uint64_t)A, m, k, k, sizeof(double));
++  //print_matrix(0, "B", (uint64_t)B, k, n, n, sizeof(double));
++  //print_matrix(0, "C", (uint64_t)C, m, n, n, sizeof(double));
++
++  if (n_unroll > 0) {
++    const uint32_t ssr_b[4] = {unroll, k, n_unroll, m_per_core};
++
++    ssr_loop_3d(SSR_DM0, ssr_b[1], ssr_b[2], ssr_b[3],
++                a_k_stride * sizeof(double), 0,
++                a_row_stride * sizeof(double));
++    ssr_repeat(SSR_DM0, unroll);
++
++    ssr_loop_4d(SSR_DM1, ssr_b[0], ssr_b[1], ssr_b[2], ssr_b[3],
++                b_col_stride * sizeof(double), b_k_stride * sizeof(double),
++                b_col_stride * unroll * sizeof(double), 0);
++
++    ssr_read(SSR_DM0, SSR_4D, A_local);
++    ssr_read(SSR_DM1, SSR_4D, B);
++
++    ssr_enable();
++  }
++  for (uint32_t curr_row = 0; curr_row < m_per_core; curr_row++) {
++    int curr_col = 0;
++    double c[unroll];
++    for (int cc0 = 0; cc0 < n_unroll; cc0++) {
++      if (beta != 0) { // Only works for beta == 1
++        c[0] = C_local[n * curr_row + curr_col + 0];
++        c[1] = C_local[n * curr_row + curr_col + 1];
++        c[2] = C_local[n * curr_row + curr_col + 2];
++        c[3] = C_local[n * curr_row + curr_col + 3];
++        c[4] = C_local[n * curr_row + curr_col + 4];
++        c[5] = C_local[n * curr_row + curr_col + 5];
++        c[6] = C_local[n * curr_row + curr_col + 6];
++        c[7] = C_local[n * curr_row + curr_col + 7];
++      } else {
++        c[0] = 0.0;
++        c[1] = 0.0;
++        c[2] = 0.0;
++        c[3] = 0.0;
++        c[4] = 0.0;
++        c[5] = 0.0;
++        c[6] = 0.0;
++        c[7] = 0.0;
++      }
++      asm volatile(
++          "frep.o %[n_frep], %[unroll], 0, 0 \n"
++          "fmadd.d %[c0], ft0, ft1, %[c0] \n"
++          "fmadd.d %[c1], ft0, ft1, %[c1] \n"
++          "fmadd.d %[c2], ft0, ft1, %[c2] \n"
++          "fmadd.d %[c3], ft0, ft1, %[c3] \n"
++          "fmadd.d %[c4], ft0, ft1, %[c4] \n"
++          "fmadd.d %[c5], ft0, ft1, %[c5] \n"
++          "fmadd.d %[c6], ft0, ft1, %[c6] \n"
++          "fmadd.d %[c7], ft0, ft1, %[c7] \n"
++          : [c0] "+f"(c[0]), [c1] "+f"(c[1]), [c2] "+f"(c[2]), [c3] "+f"(c[3]),
++            [c4] "+f"(c[4]), [c5] "+f"(c[5]), [c6] "+f"(c[6]), [c7] "+f"(c[7])
++          : [n_frep] "r"(k - 1), [unroll] "i"(unroll)
++          : "ft0", "ft1", "ft2");
++
++      C_local[n * curr_row + curr_col + 0] = c[0];
++      C_local[n * curr_row + curr_col + 1] = c[1];
++      C_local[n * curr_row + curr_col + 2] = c[2];
++      C_local[n * curr_row + curr_col + 3] = c[3];
++      C_local[n * curr_row + curr_col + 4] = c[4];
++      C_local[n * curr_row + curr_col + 5] = c[5];
++      C_local[n * curr_row + curr_col + 6] = c[6];
++      C_local[n * curr_row + curr_col + 7] = c[7];
++      curr_col += unroll;
++    }
++  }
++  ssr_disable();
++
++  asm volatile("fence");
++  fpu_fence();
++
++  // print_matrix(0, "C", (uint64_t)C, m, n, n, sizeof(double));
++
++  return 0;
++}
++
++// Work on a section of l1 memory. Double buffering is not handled here
++// Logical layouts (row-major): A is m x k, B is k x n, C is m x n.
++// If transa/transb, the physical matrix is stored transposed and strides
++// change accordingly. SIMD processes 2 k-elements per step. columns(n) must
++// be a multiple of 8 (unroll); no remainder.
++int gemm_fp32_compute_loop(uint32_t m, uint32_t n, uint32_t k, uint32_t transa,
++                           uint32_t transb, float alpha, float beta, float *A,
++                           float *B, float *C) {
++  (void)alpha; // not applied in this microkernel
++  const uint32_t unroll = 8;
++  const uint32_t n_unroll = n / unroll;
++  const uint32_t ncores = pulp_get_compute_core_count();
++  const uint32_t core_id = pulp_get_core_id();
++  const uint32_t m_base = m / ncores;
++  const uint32_t m_rem = m % ncores;
++  const uint32_t m_per_core = m_base + (core_id < m_rem ? 1 : 0);
++  const uint32_t row_off = core_id * m_base + (core_id < m_rem ? core_id : m_rem);
++
++  // SIMD consumes 2 k-elements per beat:
++  // A[row, kk]: !transa -> A[row*k + kk]; transa -> A[kk*m + row]
++  const uint32_t a_k_stride = transa ? m : 2;
++  const uint32_t a_row_stride = transa ? 1 : k;
++  // B[kk, col]: !transb -> B[kk*n + col]; transb -> B[col*k + kk]
++  const uint32_t b_col_stride = transb ? k : 1;
++  const uint32_t b_k_stride = transb ? 2 : n;
++
++  float *A_local = transa ? &A[row_off] : &A[row_off * k];
++  float *C_local = &C[row_off * n];
++
++  if (n_unroll > 0) {
++    const uint32_t ssr_b[4] = {unroll, k / 2, n_unroll, m_per_core};
++
++    ssr_loop_3d(SSR_DM0, ssr_b[1], ssr_b[2], ssr_b[3],
++                a_k_stride * sizeof(float), 0, a_row_stride * sizeof(float));
++    ssr_repeat(SSR_DM0, unroll);
++
++    ssr_loop_4d(SSR_DM1, ssr_b[0], ssr_b[1], ssr_b[2], ssr_b[3],
++                b_col_stride * sizeof(float), b_k_stride * sizeof(float),
++                b_col_stride * unroll * sizeof(float), 0);
++
++    ssr_read(SSR_DM0, SSR_4D, A_local);
++    ssr_read(SSR_DM1, SSR_4D, B);
++
++    ssr_enable();
++  }
++  // Kernel progresses by 2 values each step
++  const int32_t n_frep = k / 2 - 1;
++
++  for (uint32_t curr_row = 0; curr_row < m_per_core; curr_row++) {
++    int curr_col = 0;
++    for (int cc0 = 0; cc0 < n_unroll; cc0++) {
++      const register float zero = 0.0;
++      float *_C = &C_local[curr_row * n + curr_col];
++      v2f32 c[unroll], reduce_reg[unroll];
++
++      asm volatile(
++          "beqz    %[BETA], zero_init_%= \n"
++          // Load intermediate results
++          "flw %[reduce_reg0], 0(%[C]) \n"
++          "flw %[reduce_reg1], 4(%[C]) \n"
++          "flw %[reduce_reg2], 8(%[C]) \n"
++          "flw %[reduce_reg3], 12(%[C]) \n"
++          "flw %[reduce_reg4], 16(%[C]) \n"
++          "flw %[reduce_reg5], 20(%[C]) \n"
++          "flw %[reduce_reg6], 24(%[C]) \n"
++          "flw %[reduce_reg7], 28(%[C]) \n"
++          // Pack intermediate results into SIMD vector
++          "vfcpka.s.s %[reduce_reg0], %[reduce_reg0], %[zero]\n"
++          "vfcpka.s.s %[reduce_reg1], %[reduce_reg1], %[zero]\n"
++          "vfcpka.s.s %[reduce_reg2], %[reduce_reg2], %[zero]\n"
++          "vfcpka.s.s %[reduce_reg3], %[reduce_reg3], %[zero]\n"
++          "vfcpka.s.s %[reduce_reg4], %[reduce_reg4], %[zero]\n"
++          "vfcpka.s.s %[reduce_reg5], %[reduce_reg5], %[zero]\n"
++          "vfcpka.s.s %[reduce_reg6], %[reduce_reg6], %[zero]\n"
++          "vfcpka.s.s %[reduce_reg7], %[reduce_reg7], %[zero]\n"
++          "j compute_%= \n"
++          "zero_init_%=: \n"
++          // Initialize SIMD vector with zeros
++          "vfcpka.s.s %[reduce_reg0], %[zero], %[zero]\n"
++          "vfcpka.s.s %[reduce_reg1], %[zero], %[zero]\n"
++          "vfcpka.s.s %[reduce_reg2], %[zero], %[zero]\n"
++          "vfcpka.s.s %[reduce_reg3], %[zero], %[zero]\n"
++          "vfcpka.s.s %[reduce_reg4], %[zero], %[zero]\n"
++          "vfcpka.s.s %[reduce_reg5], %[zero], %[zero]\n"
++          "vfcpka.s.s %[reduce_reg6], %[zero], %[zero]\n"
++          "vfcpka.s.s %[reduce_reg7], %[zero], %[zero]\n"
++
++          "compute_%=: \n"
++          // Don't accumulate in first iteration
++          "vfmul.s %[c0], ft1, ft0 \n"
++          "vfmul.s %[c1], ft1, ft0 \n"
++          "vfmul.s %[c2], ft1, ft0 \n"
++          "vfmul.s %[c3], ft1, ft0 \n"
++          "vfmul.s %[c4], ft1, ft0 \n"
++          "vfmul.s %[c5], ft1, ft0 \n"
++          "vfmul.s %[c6], ft1, ft0 \n"
++          "vfmul.s %[c7], ft1, ft0 \n"
++          "blt %[n_frep], x0, reduce_%= \n"
++          // frep over MACs
++          "frep.o  %[n_frep], %[unroll], 0, 0 \n"
++          "vfmac.s %[c0], ft1, ft0 \n"
++          "vfmac.s %[c1], ft1, ft0 \n"
++          "vfmac.s %[c2], ft1, ft0 \n"
++          "vfmac.s %[c3], ft1, ft0 \n"
++          "vfmac.s %[c4], ft1, ft0 \n"
++          "vfmac.s %[c5], ft1, ft0 \n"
++          "vfmac.s %[c6], ft1, ft0 \n"
++          "vfmac.s %[c7], ft1, ft0 \n"
++          "reduce_%=: \n"
++          // Sum-reduce vector
++          "vfsum.s %[reduce_reg0], %[c0] \n"
++          "vfsum.s %[reduce_reg1], %[c1] \n"
++          "vfsum.s %[reduce_reg2], %[c2] \n"
++          "vfsum.s %[reduce_reg3], %[c3] \n"
++          "vfsum.s %[reduce_reg4], %[c4] \n"
++          "vfsum.s %[reduce_reg5], %[c5] \n"
++          "vfsum.s %[reduce_reg6], %[c6] \n"
++          "vfsum.s %[reduce_reg7], %[c7] \n"
++          // Pack results together again into vectors
++          "vfcpka.s.s %[c0], %[reduce_reg0], %[reduce_reg1] \n"
++          "vfcpka.s.s %[c1], %[reduce_reg2], %[reduce_reg3] \n"
++          "vfcpka.s.s %[c2], %[reduce_reg4], %[reduce_reg5] \n"
++          "vfcpka.s.s %[c3], %[reduce_reg6], %[reduce_reg7] \n"
++          :
++          [c0] "+f"(c[0]), [c1] "+f"(c[1]), [c2] "+f"(c[2]), [c3] "+f"(c[3]),
++          [c4] "+f"(c[4]), [c5] "+f"(c[5]), [c6] "+f"(c[6]), [c7] "+f"(c[7]),
++          [reduce_reg0] "+f"(reduce_reg[0]), [reduce_reg1] "+f"(reduce_reg[1]),
++          [reduce_reg2] "+f"(reduce_reg[2]), [reduce_reg3] "+f"(reduce_reg[3]),
++          [reduce_reg4] "+f"(reduce_reg[4]), [reduce_reg5] "+f"(reduce_reg[5]),
++          [reduce_reg6] "+f"(reduce_reg[6]), [reduce_reg7] "+f"(reduce_reg[7])
++          : [C] "r"(_C), [zero] "f"(zero), [n_frep] "r"(n_frep - 1),
++            [unroll] "i"(unroll), [BETA] "r"(beta)
++          : "ft0", "ft1", "ft2");
++
++      // Store results
++      ((v2f32 *)_C)[0] = c[0];
++      ((v2f32 *)_C)[1] = c[1];
++      ((v2f32 *)_C)[2] = c[2];
++      ((v2f32 *)_C)[3] = c[3];
++      curr_col += unroll;
++    }
++  }
++  ssr_disable();
++
++  asm volatile("fence");
++  fpu_fence();
++  return 0;
++}
++
++////////////////////////////////////////////////////////////
++// Spatz Cluster
++////////////////////////////////////////////////////////////
++
++#elif defined(__HERO_CARFIELD_SPATZ_CLUSTER)
++#if 0
++void gemm_fp64_compute_loop(uint32_t m, uint32_t n, uint32_t k, uint32_t transa,
++                            uint32_t transb, double alpha, double beta,
++                            uint32_t lda, uint32_t ldc, __device double *A,
++                            __device double *B, __device double *C) {
++  const int core_idx = pulp_get_core_id();
++  const int core_count = pulp_get_core_count();
++
++  pulp_barrier();
++
++  // Outer-product kernel (gemm_4xVL style):
++  //   - vectorize along N of C (m4), accumulate full vectors (no vfredusum)
++  //   - 4 M-rows at a time; A via scalar fld + vfmacc.vf
++  //   - B as vectors along N, ping-pong v16/v20
++  // Split N across pulp_get_core_count(); every core walks all M rows in steps of 4.
++  const uint32_t n_per_core = n / (uint32_t)core_count;
++  const uint32_t n_start = (uint32_t)core_idx * n_per_core;
++  const uint32_t n_end = n_start + n_per_core;
++
++  // L1 tile pitches (elements → bytes)
++  // A NN: [M][K]  row pitch = k;  AT: [K][M] row pitch along M = 1
++  // B NN: [K][N]  k-pitch = n, unit along N;  BT: [N][K] k-pitch = 1, stride along N = k
++  const size_t a_row_stride =
++      (transa == 0) ? (size_t)k * sizeof(double) : sizeof(double);
++  const size_t b_k_stride =
++      (transb == 0) ? (size_t)n * sizeof(double) : sizeof(double);
++  const size_t b_n_stride = (size_t)k * sizeof(double); // only used if transb
++  const size_t c_row_stride = (size_t)n * sizeof(double);
++  const size_t k_bytes = (size_t)k * sizeof(double);
++
++#define LOAD_B_V16_UNIT asm volatile("vle64.v v16, (%0)" ::"r"(b__));
++#define LOAD_B_V20_UNIT asm volatile("vle64.v v20, (%0)" ::"r"(b__));
++#define LOAD_B_V16_STRIDE                                                              \
++  asm volatile("vlse64.v v16, (%0), %1" ::"r"(b__), "r"(b_n_stride));
++#define LOAD_B_V20_STRIDE                                                              \
++  asm volatile("vlse64.v v20, (%0), %1" ::"r"(b__), "r"(b_n_stride));
++
++  // One 4xVL panel: mi..mi+3 rows × current N vector. LOAD16/LOAD20 select B addressing.
++#define GEMM_FP64_4xVL_PANEL(LOAD16, LOAD20)                                           \
++  do {                                                                                 \
++    const double *a_row0 = (transa == 0) ? &A[(size_t)mi * k] : &A[mi];               \
++    const double *a__ = a_row0;                                                        \
++    const double *b__ = b_panel;                                                       \
++    double *c__ = c_panel + (size_t)mi * n;                                            \
++    double t0, t1, t2, t3;                                                             \
++    unsigned int n_off = 0;                                                            \
++                                                                                       \
++    LOAD16                                                                             \
++    asm volatile("add %0, %0, %1" : "+r"(b__) : "r"(b_k_stride));                      \
++    asm volatile(                                                                      \
++        "fld   %[t0], (%[a__])\n"                                                      \
++        "add   %[a__], %[a__], %[ars]\n"                                               \
++        "fld   %[t1], (%[a__])\n"                                                      \
++        "add   %[a__], %[a__], %[ars]\n"                                               \
++        "fld   %[t2], (%[a__])\n"                                                      \
++        "add   %[a__], %[a__], %[ars]\n"                                               \
++        "fld   %[t3], (%[a__])\n"                                                      \
++        : [t0] "+f"(t0), [t1] "+f"(t1), [t2] "+f"(t2), [t3] "+f"(t3), [a__] "+r"(a__) \
++        : [ars] "r"(a_row_stride));                                                    \
++                                                                                       \
++    while (n_off < k_bytes) {                                                          \
++      asm volatile("addi %[n], %[n], %[incr]\n"                                        \
++                   "add  %[a__], %[a0], %[n]\n"                                        \
++                   : [n] "+r"(n_off), [a__] "+r"(a__)                                  \
++                   : [incr] "i"(sizeof(double)), [a0] "r"(a_row0));                    \
++                                                                                       \
++      LOAD20                                                                           \
++      asm volatile("add %0, %0, %1" : "+r"(b__) : "r"(b_k_stride));                    \
++                                                                                       \
++      if (n_off == sizeof(double)) {                                                   \
++        asm volatile(                                                                  \
++            "vfmul.vf v0, v16, %[t0]\n"                                                \
++            "fld    %[t0], (%[a__])\n"                                                 \
++            "add    %[a__], %[a__], %[ars]\n"                                          \
++            "vfmul.vf v4, v16, %[t1]\n"                                                \
++            "fld    %[t1], (%[a__])\n"                                                 \
++            "add    %[a__], %[a__], %[ars]\n"                                          \
++            "vfmul.vf v8, v16, %[t2]\n"                                                \
++            "fld    %[t2], (%[a__])\n"                                                 \
++            "add    %[a__], %[a__], %[ars]\n"                                          \
++            "vfmul.vf v12, v16, %[t3]\n"                                               \
++            "fld    %[t3], (%[a__])\n"                                                 \
++            : [t0] "+f"(t0), [t1] "+f"(t1), [t2] "+f"(t2), [t3] "+f"(t3),              \
++              [a__] "+r"(a__)                                                          \
++            : [ars] "r"(a_row_stride));                                                \
++      } else {                                                                         \
++        asm volatile(                                                                  \
++            "vfmacc.vf v0, %[t0], v16\n"                                               \
++            "fld    %[t0], (%[a__])\n"                                                 \
++            "add    %[a__], %[a__], %[ars]\n"                                          \
++            "vfmacc.vf v4, %[t1], v16\n"                                               \
++            "fld    %[t1], (%[a__])\n"                                                 \
++            "add    %[a__], %[a__], %[ars]\n"                                          \
++            "vfmacc.vf v8, %[t2], v16\n"                                               \
++            "fld    %[t2], (%[a__])\n"                                                 \
++            "add    %[a__], %[a__], %[ars]\n"                                          \
++            "vfmacc.vf v12, %[t3], v16\n"                                              \
++            "fld    %[t3], (%[a__])\n"                                                 \
++            : [t0] "+f"(t0), [t1] "+f"(t1), [t2] "+f"(t2), [t3] "+f"(t3),              \
++              [a__] "+r"(a__)                                                          \
++            : [ars] "r"(a_row_stride));                                                \
++      }                                                                                \
++                                                                                       \
++      asm volatile("addi %[n], %[n], %[incr]\n"                                        \
++                   "add  %[a__], %[a0], %[n]\n"                                        \
++                   : [n] "+r"(n_off), [a__] "+r"(a__)                                  \
++                   : [incr] "i"(sizeof(double)), [a0] "r"(a_row0));                    \
++                                                                                       \
++      if (n_off == k_bytes)                                                            \
++        break;                                                                         \
++                                                                                       \
++      LOAD16                                                                           \
++      asm volatile("add %0, %0, %1" : "+r"(b__) : "r"(b_k_stride));                    \
++                                                                                       \
++      asm volatile(                                                                    \
++          "vfmacc.vf v0, %[t0], v20\n"                                                 \
++          "fld    %[t0], (%[a__])\n"                                                   \
++          "add    %[a__], %[a__], %[ars]\n"                                            \
++          "vfmacc.vf v4, %[t1], v20\n"                                                 \
++          "fld    %[t1], (%[a__])\n"                                                   \
++          "add    %[a__], %[a__], %[ars]\n"                                            \
++          "vfmacc.vf v8, %[t2], v20\n"                                                 \
++          "fld    %[t2], (%[a__])\n"                                                   \
++          "add    %[a__], %[a__], %[ars]\n"                                            \
++          "vfmacc.vf v12, %[t3], v20\n"                                                \
++          "fld    %[t3], (%[a__])\n"                                                   \
++          : [t0] "+f"(t0), [t1] "+f"(t1), [t2] "+f"(t2), [t3] "+f"(t3),                \
++            [a__] "+r"(a__)                                                            \
++          : [ars] "r"(a_row_stride));                                                  \
++    }                                                                                  \
++                                                                                       \
++    asm volatile("vfmacc.vf v0, %0, v20" ::"f"(t0));                                   \
++    asm volatile("vfmacc.vf v4, %0, v20" ::"f"(t1));                                   \
++    asm volatile("vfmacc.vf v8, %0, v20" ::"f"(t2));                                   \
++    asm volatile("vfmacc.vf v12, %0, v20" ::"f"(t3));                                  \
++                                                                                       \
++    double *c_ld = c__;                                                                \
++    asm volatile(                                                                      \
++        "vle64.v v16, (%[c])\n"                                                        \
++        "add    %[c], %[c], %[crs]\n"                                                  \
++        "vfmul.vf v0, v0, %[alpha]\n"                                                  \
++        "vle64.v v20, (%[c])\n"                                                        \
++        "add    %[c], %[c], %[crs]\n"                                                  \
++        "vfmul.vf v4, v4, %[alpha]\n"                                                  \
++        "vle64.v v24, (%[c])\n"                                                        \
++        "add    %[c], %[c], %[crs]\n"                                                  \
++        "vfmul.vf v8, v8, %[alpha]\n"                                                  \
++        "vle64.v v28, (%[c])\n"                                                        \
++        "vfmul.vf v12, v12, %[alpha]\n"                                                \
++        : [c] "+r"(c_ld)                                                               \
++        : [alpha] "f"(alpha), [crs] "r"(c_row_stride));                                \
++                                                                                       \
++    asm volatile(                                                                      \
++        "vfmul.vf v16, v16, %[beta]\n"                                                 \
++        "vfmul.vf v20, v20, %[beta]\n"                                                 \
++        "vfmul.vf v24, v24, %[beta]\n"                                                 \
++        "vfmul.vf v28, v28, %[beta]\n"                                                 \
++        "vfadd.vv v0, v0, v16\n"                                                       \
++        "vse64.v  v0, (%[c])\n"                                                        \
++        "add      %[c], %[c], %[crs]\n"                                                \
++        "vfadd.vv v4, v4, v20\n"                                                       \
++        "vse64.v  v4, (%[c])\n"                                                        \
++        "add      %[c], %[c], %[crs]\n"                                                \
++        "vfadd.vv v8, v8, v24\n"                                                       \
++        "vse64.v  v8, (%[c])\n"                                                        \
++        "add      %[c], %[c], %[crs]\n"                                                \
++        "vfadd.vv v12, v12, v28\n"                                                     \
++        "vse64.v  v12, (%[c])\n"                                                       \
++        : [c] "+r"(c__)                                                                \
++        : [beta] "f"(beta), [crs] "r"(c_row_stride)                                    \
++        : "memory");                                                                   \
++  } while (0)
++
++  if (transb == 0) {
++    uint32_t p = n_start;
++    while (p < n_end) {
++      size_t gvl;
++      asm volatile("vsetvli %[gvl], %[vl], e64, m4, ta, ma"
++                   : [gvl] "=r"(gvl)
++                   : [vl] "r"(n_end - p));
++      const double *b_panel = &B[p];
++      double *c_panel = &C[p];
++      for (uint32_t mi = 0; mi < m; mi += 4) {
++        GEMM_FP64_4xVL_PANEL(LOAD_B_V16_UNIT, LOAD_B_V20_UNIT);
++      }
++      p += (uint32_t)gvl;
++    }
++  } else {
++    uint32_t p = n_start;
++    while (p < n_end) {
++      size_t gvl;
++      asm volatile("vsetvli %[gvl], %[vl], e64, m4, ta, ma"
++                   : [gvl] "=r"(gvl)
++                   : [vl] "r"(n_end - p));
++      const double *b_panel = &B[(size_t)p * k];
++      double *c_panel = &C[p];
++      for (uint32_t mi = 0; mi < m; mi += 4) {
++        GEMM_FP64_4xVL_PANEL(LOAD_B_V16_STRIDE, LOAD_B_V20_STRIDE);
++      }
++      p += (uint32_t)gvl;
++    }
++  }
++
++#undef LOAD_B_V16_UNIT
++#undef LOAD_B_V20_UNIT
++#undef LOAD_B_V16_STRIDE
++#undef LOAD_B_V20_STRIDE
++#undef GEMM_FP64_4xVL_PANEL
++
++  pulp_barrier();
++}
++
++#else
++// Inner-product kernel (vectorize along K, m2, N unroll 4).
++void gemm_fp64_compute_loop(uint32_t m, uint32_t n, uint32_t k, uint32_t transa,
++                            uint32_t transb, double alpha, double beta,
++                            __device double *A, __device double *B, __device double *C) {
++  const int core_idx = pulp_get_core_id();
++  const int core_count = pulp_get_core_count();
++
++  pulp_barrier();
++
++  for (uint32_t idx_m = core_idx; idx_m < m; idx_m += core_count) {
++    for (uint32_t idx_n = 0; idx_n < n; idx_n += 4) {
++      const double *a_ptr = (transa == 1) ? &A[idx_m] : &A[idx_m * k];
++      const double *b_1_ptr = (transb == 1) ? &B[idx_n * k] : &B[idx_n];
++      const double *b_2_ptr =
++          (transb == 1) ? &B[(idx_n + 1) * k] : &B[idx_n + 1];
++      const double *b_3_ptr =
++          (transb == 1) ? &B[(idx_n + 2) * k] : &B[idx_n + 2];
++      const double *b_4_ptr =
++          (transb == 1) ? &B[(idx_n + 3) * k] : &B[idx_n + 3];
++      const size_t a_stride =
++          (transa == 1) ? (size_t)m * sizeof(double) : sizeof(double);
++      const size_t b_stride =
++          (transb == 1) ? sizeof(double) : (size_t)n * sizeof(double);
++      const unsigned int orig_avl = k;
++      unsigned int avl = k;
++      unsigned int vl;
++      const int a_unit = (a_stride == sizeof(double));
++      const int b_unit = (b_stride == sizeof(double));
++
++      asm volatile("vsetvli %0, %1, e64, m2, ta, ma" : "=r"(vl) : "r"(avl));
++      asm volatile("vmv.s.x v0, zero");
++      asm volatile("vmv.s.x v2, zero");
++      asm volatile("vmv.s.x v4, zero");
++      asm volatile("vmv.s.x v6, zero");
++
++#define GEMM_FP64_K_STEP(LOAD_A, LOAD_BS)                                              \
++  do {                                                                                 \
++    asm volatile("vsetvli %0, %1, e64, m2, ta, ma" : "=r"(vl) : "r"(avl));             \
++    LOAD_A                                                                             \
++    LOAD_BS                                                                            \
++    if (avl == orig_avl) {                                                             \
++      asm volatile("vfmul.vv v18, v8, v10");                                            \
++      asm volatile("vfmul.vv v20, v8, v12");                                            \
++      asm volatile("vfmul.vv v22, v8, v14");                                            \
++      asm volatile("vfmul.vv v24, v8, v16");                                            \
++    } else {                                                                           \
++      asm volatile("vfmacc.vv v18, v8, v10");                                           \
++      asm volatile("vfmacc.vv v20, v8, v12");                                           \
++      asm volatile("vfmacc.vv v22, v8, v14");                                           \
++      asm volatile("vfmacc.vv v24, v8, v16");                                           \
++    }                                                                                  \
++    a_ptr += (transa == 1) ? vl * m : vl;                                              \
++    b_1_ptr += (transb == 1) ? vl : vl * n;                                            \
++    b_2_ptr += (transb == 1) ? vl : vl * n;                                            \
++    b_3_ptr += (transb == 1) ? vl : vl * n;                                            \
++    b_4_ptr += (transb == 1) ? vl : vl * n;                                            \
++    avl -= vl;                                                                         \
++  } while (avl > 0)
++
++#define LOAD_A_UNIT asm volatile("vle64.v v8, (%0)" ::"r"(a_ptr));
++#define LOAD_A_STRIDE                                                                  \
++  asm volatile("vlse64.v v8, (%0), %1" ::"r"(a_ptr), "r"(a_stride));
++#define LOAD_B_UNIT                                                                    \
++  asm volatile("vle64.v v10, (%0)" ::"r"(b_1_ptr));                                    \
++  asm volatile("vle64.v v12, (%0)" ::"r"(b_2_ptr));                                    \
++  asm volatile("vle64.v v14, (%0)" ::"r"(b_3_ptr));                                    \
++  asm volatile("vle64.v v16, (%0)" ::"r"(b_4_ptr));
++#define LOAD_B_STRIDE                                                                  \
++  asm volatile("vlse64.v v10, (%0), %1" ::"r"(b_1_ptr), "r"(b_stride));                \
++  asm volatile("vlse64.v v12, (%0), %1" ::"r"(b_2_ptr), "r"(b_stride));                \
++  asm volatile("vlse64.v v14, (%0), %1" ::"r"(b_3_ptr), "r"(b_stride));                \
++  asm volatile("vlse64.v v16, (%0), %1" ::"r"(b_4_ptr), "r"(b_stride));
++
++      if (a_unit && b_unit) {
++        GEMM_FP64_K_STEP(LOAD_A_UNIT, LOAD_B_UNIT);
++      } else if (a_unit) {
++        GEMM_FP64_K_STEP(LOAD_A_UNIT, LOAD_B_STRIDE);
++      } else if (b_unit) {
++        GEMM_FP64_K_STEP(LOAD_A_STRIDE, LOAD_B_UNIT);
++      } else {
++        GEMM_FP64_K_STEP(LOAD_A_STRIDE, LOAD_B_STRIDE);
++      }
++
++#undef LOAD_A_UNIT
++#undef LOAD_A_STRIDE
++#undef LOAD_B_UNIT
++#undef LOAD_B_STRIDE
++#undef GEMM_FP64_K_STEP
++
++      asm volatile("vsetvli zero, %0, e64, m2, ta, ma" ::"r"(orig_avl));
++      asm volatile("vfredusum.vs v0, v18, v0");
++      asm volatile("vfredusum.vs v2, v20, v2");
++      asm volatile("vfredusum.vs v4, v22, v4");
++      asm volatile("vfredusum.vs v6, v24, v6");
++
++      double *c_ptr = &C[idx_m * n + idx_n];
++      asm volatile(
++          "vfmv.f.s ft0, v0\n"
++          "vfmv.f.s ft1, v2\n"
++          "vfmv.f.s ft2, v4\n"
++          "vfmv.f.s ft3, v6\n"
++          "fld      ft4,  0(%[c_ptr])\n"
++          "fld      ft5,  8(%[c_ptr])\n"
++          "fld      ft6, 16(%[c_ptr])\n"
++          "fld      ft7, 24(%[c_ptr])\n"
++          "fmul.d   ft0, %[alpha], ft0\n"
++          "fmul.d   ft1, %[alpha], ft1\n"
++          "fmul.d   ft2, %[alpha], ft2\n"
++          "fmul.d   ft3, %[alpha], ft3\n"
++          "fmul.d   ft4, %[beta], ft4\n"
++          "fmul.d   ft5, %[beta], ft5\n"
++          "fmul.d   ft6, %[beta], ft6\n"
++          "fmul.d   ft7, %[beta], ft7\n"
++          "fadd.d   ft4, ft4, ft0\n"
++          "fadd.d   ft5, ft5, ft1\n"
++          "fadd.d   ft6, ft6, ft2\n"
++          "fadd.d   ft7, ft7, ft3\n"
++          "fsd      ft4,  0(%[c_ptr])\n"
++          "fsd      ft5,  8(%[c_ptr])\n"
++          "fsd      ft6, 16(%[c_ptr])\n"
++          "fsd      ft7, 24(%[c_ptr])\n"
++          :
++          : [c_ptr] "r"(c_ptr), [alpha] "f"(alpha), [beta] "f"(beta)
++          : "ft0", "ft1", "ft2", "ft3", "ft4", "ft5", "ft6", "ft7", "memory");
++    }
++  }
++  pulp_barrier();
++}
++#endif
++
++
++void gemm_fp32_compute_loop(uint32_t m, uint32_t n, uint32_t k, uint32_t transa,
++                            uint32_t transb, float alpha, float beta,
++                            __device float *A, __device float *B, __device float *C) {
++  const int core_idx = pulp_get_core_id();
++  const int core_count = pulp_get_core_count();
++
++  pulp_barrier();
++
++  for (uint32_t idx_m = core_idx; idx_m < m; idx_m += core_count) {
++    for (uint32_t idx_n = 0; idx_n < n; idx_n += 4) {
++
++      const float *a_ptr = (transa == 1) ? &A[idx_m] : &A[idx_m * k];
++
++      const float *b_1_ptr = (transb == 1) ? &B[idx_n * k] : &B[idx_n];
++      const float *b_2_ptr = (transb == 1) ? &B[(idx_n + 1) * k] : &B[idx_n + 1];
++      const float *b_3_ptr = (transb == 1) ? &B[(idx_n + 2) * k] : &B[idx_n + 2];
++      const float *b_4_ptr = (transb == 1) ? &B[(idx_n + 3) * k] : &B[idx_n + 3];
++
++      const size_t a_stride =
++          (transa == 1) ? (size_t)m * sizeof(float) : sizeof(float);
++      const size_t b_stride =
++          (transb == 1) ? sizeof(float) : (size_t)n * sizeof(float);
++
++      const unsigned int orig_avl = k;
++      unsigned int avl = k;
++      unsigned int vl;
++
++      const int a_unit = (a_stride == sizeof(float));
++      const int b_unit = (b_stride == sizeof(float));
++
++      asm volatile("vsetvli %0, %1, e32, m2, ta, ma"
++                   : "=r"(vl)
++                   : "r"(avl));
++
++      asm volatile("vmv.s.x v0, zero");
++      asm volatile("vmv.s.x v2, zero");
++      asm volatile("vmv.s.x v4, zero");
++      asm volatile("vmv.s.x v6, zero");
++
++#define GEMM_FP32_K_STEP(LOAD_A, LOAD_BS)                                       \
++  do {                                                                          \
++    asm volatile("vsetvli %0, %1, e32, m2, ta, ma"                              \
++                 : "=r"(vl)                                                     \
++                 : "r"(avl));                                                   \
++    LOAD_A                                                                      \
++    LOAD_BS                                                                     \
++    if (avl == orig_avl) {                                                      \
++      asm volatile("vfmul.vv v18, v8, v10");                                    \
++      asm volatile("vfmul.vv v20, v8, v12");                                    \
++      asm volatile("vfmul.vv v22, v8, v14");                                    \
++      asm volatile("vfmul.vv v24, v8, v16");                                    \
++    } else {                                                                    \
++      asm volatile("vfmacc.vv v18, v8, v10");                                   \
++      asm volatile("vfmacc.vv v20, v8, v12");                                   \
++      asm volatile("vfmacc.vv v22, v8, v14");                                   \
++      asm volatile("vfmacc.vv v24, v8, v16");                                   \
++    }                                                                           \
++    a_ptr += (transa == 1) ? vl * m : vl;                                       \
++    b_1_ptr += (transb == 1) ? vl : vl * n;                                     \
++    b_2_ptr += (transb == 1) ? vl : vl * n;                                     \
++    b_3_ptr += (transb == 1) ? vl : vl * n;                                     \
++    b_4_ptr += (transb == 1) ? vl : vl * n;                                     \
++    avl -= vl;                                                                  \
++  } while (avl > 0)
++
++#define LOAD_A_UNIT \
++  asm volatile("vle32.v v8, (%0)" : : "r"(a_ptr));
++
++#define LOAD_A_STRIDE \
++  asm volatile("vlse32.v v8, (%0), %1" : : "r"(a_ptr), "r"(a_stride));
++
++#define LOAD_B_UNIT                         \
++  asm volatile("vle32.v v10, (%0)" : : "r"(b_1_ptr)); \
++  asm volatile("vle32.v v12, (%0)" : : "r"(b_2_ptr)); \
++  asm volatile("vle32.v v14, (%0)" : : "r"(b_3_ptr)); \
++  asm volatile("vle32.v v16, (%0)" : : "r"(b_4_ptr));
++
++#define LOAD_B_STRIDE                                         \
++  asm volatile("vlse32.v v10, (%0), %1" : : "r"(b_1_ptr), "r"(b_stride)); \
++  asm volatile("vlse32.v v12, (%0), %1" : : "r"(b_2_ptr), "r"(b_stride)); \
++  asm volatile("vlse32.v v14, (%0), %1" : : "r"(b_3_ptr), "r"(b_stride)); \
++  asm volatile("vlse32.v v16, (%0), %1" : : "r"(b_4_ptr), "r"(b_stride));
++
++      if (a_unit && b_unit) {
++        GEMM_FP32_K_STEP(LOAD_A_UNIT, LOAD_B_UNIT);
++      } else if (a_unit) {
++        GEMM_FP32_K_STEP(LOAD_A_UNIT, LOAD_B_STRIDE);
++      } else if (b_unit) {
++        GEMM_FP32_K_STEP(LOAD_A_STRIDE, LOAD_B_UNIT);
++      } else {
++        GEMM_FP32_K_STEP(LOAD_A_STRIDE, LOAD_B_STRIDE);
++      }
++
++#undef LOAD_A_UNIT
++#undef LOAD_A_STRIDE
++#undef LOAD_B_UNIT
++#undef LOAD_B_STRIDE
++#undef GEMM_FP32_K_STEP
++
++      asm volatile("vsetvli zero, %0, e32, m2, ta, ma"
++                   :
++                   : "r"(orig_avl));
++
++      asm volatile("vfredusum.vs v0, v18, v0");
++      asm volatile("vfredusum.vs v2, v20, v2");
++      asm volatile("vfredusum.vs v4, v22, v4");
++      asm volatile("vfredusum.vs v6, v24, v6");
++
++      float *c_ptr = &C[idx_m * n + idx_n];
++
++      asm volatile(
++          "vfmv.f.s ft0, v0\n"
++          "vfmv.f.s ft1, v2\n"
++          "vfmv.f.s ft2, v4\n"
++          "vfmv.f.s ft3, v6\n"
++
++          "flw      ft4,  0(%[c_ptr])\n"
++          "flw      ft5,  4(%[c_ptr])\n"
++          "flw      ft6,  8(%[c_ptr])\n"
++          "flw      ft7, 12(%[c_ptr])\n"
++
++          "fmul.s   ft0, %[alpha], ft0\n"
++          "fmul.s   ft1, %[alpha], ft1\n"
++          "fmul.s   ft2, %[alpha], ft2\n"
++          "fmul.s   ft3, %[alpha], ft3\n"
++
++          "fmul.s   ft4, %[beta], ft4\n"
++          "fmul.s   ft5, %[beta], ft5\n"
++          "fmul.s   ft6, %[beta], ft6\n"
++          "fmul.s   ft7, %[beta], ft7\n"
++
++          "fadd.s   ft4, ft4, ft0\n"
++          "fadd.s   ft5, ft5, ft1\n"
++          "fadd.s   ft6, ft6, ft2\n"
++          "fadd.s   ft7, ft7, ft3\n"
++
++          "fsw      ft4,  0(%[c_ptr])\n"
++          "fsw      ft5,  4(%[c_ptr])\n"
++          "fsw      ft6,  8(%[c_ptr])\n"
++          "fsw      ft7, 12(%[c_ptr])\n"
++
++          :
++          : [c_ptr] "r"(c_ptr), [alpha] "f"(alpha), [beta] "f"(beta)
++          : "ft0", "ft1", "ft2", "ft3",
++            "ft4", "ft5", "ft6", "ft7", "memory");
++    }
++  }
++
++  pulp_barrier();
++}
++
++////////////////////////////////////////////////////////////
++// Default
++////////////////////////////////////////////////////////////
++
++#else
++
++void gemm_fp64_compute_loop(uint32_t m, uint32_t n, uint32_t k, uint32_t transa,
++                            uint32_t transb, double alpha, double beta,
++                            uint32_t lda, uint32_t ldc, __device double *A,
++                            __device double *B, __device double *C) {
++  printf("Not implemented\n");
++}
++
++void gemm_fp32_compute_loop(uint32_t m, uint32_t n, uint32_t k, uint32_t transa,
++                            uint32_t transb, float alpha, float beta,
++                            uint32_t lda, uint32_t ldc, __device float *A,
++                            __device float *B, __device float *C) {
++  printf("Not implemented\n");
++}
++
++#endif
++
++#define DEBUG_NO_DOUBLE_BUF 0
++
++int dev_gemm(uint32_t m, uint32_t n, uint32_t k, uint32_t trans_a,
++             uint32_t trans_b, uint8_t elem_size, uint64_t alpha, uint64_t beta,
++             uint64_t a_dev_io, uint32_t lda, uint64_t b_dev_io, uint32_t ldb,
++             uint64_t c_dev_io, uint32_t ldc) {
++
++  const int core_idx = pulp_get_core_id();
++  if (is_dma_core()) {
++    dma_time = 0;
++    issue_time = 0;
++    all_timer = pulp_get_timer();
++    all_time = 0;
++  }
++  if (core_idx == 0) {
++    compute_time = 0;
++  }
++
++  if (!m || !n || !k || !a_dev_io || !b_dev_io || !c_dev_io) {
++    if (core_idx == 0)
++      printf("Wrong parameters\r\n");
++    goto omp_exit;
++  }
++
++  // Allocate two buffers for A, B, C, todo make this more readable
++  HERO_ALLOCATE_INIT()
++  const size_t l1_A_tile_size = M_TILESIZE_MAX * K_TILESIZE_MAX * elem_size;
++  __device void *const l1_A_tile[2] = {
++      (__device void *const)({
++        __device void *_p;
++        _p = (__device void *)HERO_ALLOCATE_L1(l1_A_tile_size);
++        _p;
++      }),
++      (__device void *const)({
++        __device void *_p;
++        _p = (__device void *)HERO_ALLOCATE_L1(l1_A_tile_size);
++        _p;
++      }),
++  };
++  const size_t l1_B_tile_size = N_TILESIZE_MAX * K_TILESIZE_MAX * elem_size;
++  __device void *const l1_B_tile[2] = {
++      (__device void *const)({
++        __device void *_p;
++        _p = (__device void *)HERO_ALLOCATE_L1(l1_B_tile_size);
++        _p;
++      }),
++      (__device void *const)({
++        __device void *_p;
++        _p = (__device void *)HERO_ALLOCATE_L1(l1_B_tile_size);
++        _p;
++      }),
++  };
++  const size_t l1_C_tile_size = M_TILESIZE_MAX * N_TILESIZE_MAX * elem_size;
++  __device void *const l1_C_tile[2] = {
++      (__device void *const)({
++        __device void *_p;
++        _p = (__device void *)HERO_ALLOCATE_L1(l1_C_tile_size);
++        _p;
++      }),
++      (__device void *const)({
++        __device void *_p;
++        _p = (__device void *)HERO_ALLOCATE_L1(l1_C_tile_size);
++        _p;
++      }),
++  };
++
++  // Allocate arrays to keep track of last dma transfers indexes
++  // We will use the itr variables to access them
++  int itr_m = 0, itr_n = 0, itr_k = 0, itr_tot = 0;
++  dma_txid_t dma_id_in_A[2] = {0, 0}, dma_id_in_B[2] = {0, 0},
++             dma_id_in_C[2] = {0, 0}, dma_id_out_C[2] = {0, 0};
++
++  asm volatile("fence");
++  pulp_barrier();
++  asm volatile("fence");
++
++  // Transfer the first tiles
++  if (is_dma_core()) {
++    issue_timer = pulp_get_timer();
++    uint32_t mm = 0, nn = 0, kk = 0;
++    if (trans_a == 0)
++      dma_id_in_A[0] =
++          dma_tile_in((uint64_t)l1_A_tile[0], a_dev_io, m, k, mm, kk,
++                      M_TILESIZE_MAX, K_TILESIZE_MAX, elem_size);
++    else
++      dma_id_in_A[0] =
++          dma_tile_in((uint64_t)l1_A_tile[0], a_dev_io, k, m, kk, mm,
++                      K_TILESIZE_MAX, M_TILESIZE_MAX, elem_size);
++    if (trans_b == 0)
++      dma_id_in_B[0] =
++          dma_tile_in((uint64_t)l1_B_tile[0], b_dev_io, k, n, kk, nn,
++                      K_TILESIZE_MAX, N_TILESIZE_MAX, elem_size);
++    else
++      dma_id_in_B[0] =
++          dma_tile_in((uint64_t)l1_B_tile[0], b_dev_io, n, k, nn, kk,
++                      N_TILESIZE_MAX, K_TILESIZE_MAX, elem_size);
++    dma_id_in_C[0] = dma_tile_in((uint64_t)l1_C_tile[0], c_dev_io, m, n, mm, nn,
++                                 M_TILESIZE_MAX, N_TILESIZE_MAX, elem_size);
++    issue_time += pulp_get_timer() - issue_timer;
++  }
++
++  // Iterate over the output tiles (mm, nn)
++  itr_m = 0;
++  itr_tot = 0;
++  for (uint32_t mm = 0; mm < m; mm += M_TILESIZE_MAX) {
++    itr_n = 0;
++    for (uint32_t nn = 0; nn < n; nn += N_TILESIZE_MAX) {
++      // Iterate over the dot-product dimension (kk)
++      itr_k = 0;
++      for (uint32_t kk = 0; kk < k; kk += K_TILESIZE_MAX) {
++        // printf_core0("Iteration %d (%d), %d (%d), %d (%d)\n", itr_m, mm, itr_n, nn, itr_k, kk);
++        // Wait for input tiles needed for this iteration
++        // Wait for the output written two-iterations ago
++        if (is_dma_core()) {
++          dma_timer = pulp_get_timer();
++          dma_wait(dma_id_in_A[itr_tot % 2]);
++          dma_wait(dma_id_in_B[itr_tot % 2]);
++          dma_wait(dma_id_in_C[itr_n % 2]);
++          dma_time += pulp_get_timer() - dma_timer;
++        }
++
++        asm volatile("fence");
++        pulp_barrier();
++        asm volatile("fence");
++
++        if (is_dma_core()) {
++          issue_timer = pulp_get_timer();
++          uint32_t next_mm, next_nn, next_kk;
++          int last_tile = 0;
++          if (kk + K_TILESIZE_MAX < k) {
++            next_kk = kk + K_TILESIZE_MAX;
++            next_nn = nn;
++            next_mm = mm;
++          } else if (nn + N_TILESIZE_MAX < n) {
++            next_kk = 0;
++            next_nn = nn + N_TILESIZE_MAX;
++            next_mm = mm;
++          } else if (mm + M_TILESIZE_MAX < m) {
++            next_kk = 0;
++            next_nn = 0;
++            next_mm = mm + M_TILESIZE_MAX;
++          } else {
++            last_tile = 1;
++          }
++          if (!last_tile) {
++            if (trans_a == 0)
++              dma_id_in_A[(itr_tot + 1) % 2] = dma_tile_in(
++                  (uint64_t)l1_A_tile[(itr_tot + 1) % 2], a_dev_io, m, k,
++                  next_mm, next_kk, M_TILESIZE_MAX, K_TILESIZE_MAX, elem_size);
++            else
++              dma_id_in_A[(itr_tot + 1) % 2] = dma_tile_in(
++                  (uint64_t)l1_A_tile[(itr_tot + 1) % 2], a_dev_io, k, m,
++                  next_kk, next_mm, K_TILESIZE_MAX, M_TILESIZE_MAX, elem_size);
++            if (trans_b == 0)
++              dma_id_in_B[(itr_tot + 1) % 2] = dma_tile_in(
++                  (uint64_t)l1_B_tile[(itr_tot + 1) % 2], b_dev_io, k, n,
++                  next_kk, next_nn, K_TILESIZE_MAX, N_TILESIZE_MAX, elem_size);
++            else
++              dma_id_in_B[(itr_tot + 1) % 2] = dma_tile_in(
++                  (uint64_t)l1_B_tile[(itr_tot + 1) % 2], b_dev_io, n, k,
++                  next_nn, next_kk, N_TILESIZE_MAX, K_TILESIZE_MAX, elem_size);
++          }
++          if (next_kk == 0 && !last_tile) {
++            // Make sure we don't overwrite the output being sent
++            // TODO: One could have another buffer for C output to avoid this
++            // wait
++            // issue_time += pulp_get_timer() - issue_timer;
++            // dma_timer = pulp_get_timer();
++            // dma_wait(dma_id_out_C[(itr_n - 1) % 2]);
++            // dma_time += pulp_get_timer() - dma_timer;
++            // issue_timer = pulp_get_timer();
++            // Then copy in C
++            dma_id_in_C[(itr_n + 1) % 2] = dma_tile_in(
++                (uint64_t)l1_C_tile[(itr_n + 1) % 2], c_dev_io, m, n, next_mm,
++                next_nn, M_TILESIZE_MAX, N_TILESIZE_MAX, elem_size);
++          }
++          issue_time += pulp_get_timer() - issue_timer;
++
++          if (DEBUG_NO_DOUBLE_BUF) {
++            dma_timer = pulp_get_timer();
++            dma_wait_all();
++            dma_time += pulp_get_timer() - dma_timer;
++          }
++        }
++
++        asm volatile("fence");
++        pulp_barrier();
++        asm volatile("fence");
++
++        if (core_idx == 0) {
++          compute_timer = pulp_get_timer();
++        }
++
++        if (is_compute_core()) {
++          if (elem_size == sizeof(double)) {
++            // On first iteration of a tile, accumulate previous C with beta
++            // Otherwise, just accumulate intermediate results (beta = 1.0)
++            union {
++              double d;
++              uint64_t u;
++            } alpha_u = {.u = alpha};
++            union {
++              double d;
++              uint64_t u;
++            } beta_u = {.u = beta};
++            const double tile_beta = (itr_k == 0) ? beta_u.d : 1.0;
++            gemm_fp64_compute_loop(M_TILESIZE_MAX, N_TILESIZE_MAX,
++                                   K_TILESIZE_MAX, trans_a, trans_b, alpha_u.d,
++                                   tile_beta,
++                                   (__device double *)l1_A_tile[itr_tot % 2],
++                                   (__device double *)l1_B_tile[itr_tot % 2],
++                                   (__device double *)l1_C_tile[itr_n % 2]);
++          } else {
++            // On first iteration of a tile, accumulate previous C with beta
++            // Otherwise, just accumulate intermediate results (beta = 1.0)
++            union {
++              float f;
++              uint64_t u;
++            } alpha_u = {.u = alpha};
++            union {
++              float f;
++              uint64_t u;
++            } beta_u = {.u = beta};
++            const float tile_beta = (itr_k == 0) ? beta_u.f : 1.0f;
++            gemm_fp32_compute_loop(M_TILESIZE_MAX, N_TILESIZE_MAX,
++                                   K_TILESIZE_MAX, trans_a, trans_b, alpha_u.f,
++                                   tile_beta,
++                                   (__device float *)l1_A_tile[itr_tot % 2],
++                                   (__device float *)l1_B_tile[itr_tot % 2],
++                                   (__device float *)l1_C_tile[itr_n % 2]);
++          }
++        }
++
++        asm volatile("fence");
++        pulp_barrier();
++        asm volatile("fence");
++
++        if (core_idx == 0) {
++          compute_time += pulp_get_timer() - compute_timer;
++        }
++
++        asm volatile("fence");
++        pulp_barrier();
++        asm volatile("fence");
++
++        if (is_dma_core() && kk + K_TILESIZE_MAX >= k) {
++          issue_timer = pulp_get_timer();
++          dma_id_out_C[itr_n % 2] =
++              dma_tile_out(c_dev_io, (uint64_t)l1_C_tile[itr_n % 2], m, n, mm,
++                           nn, M_TILESIZE_MAX, N_TILESIZE_MAX, elem_size);
++          issue_time += pulp_get_timer() - issue_timer;
++          // TODO: Debug, concurrent tile out can cause kernel crash (???)
++          dma_timer = pulp_get_timer();
++          dma_wait_all();
++          dma_time += pulp_get_timer() - dma_timer;
++        }
++
++        itr_tot++;
++        itr_k++;
++      }
++      itr_n++;
++    }
++    itr_m++;
++  }
++
++  // Wait for the last tile to be written out
++  if (is_dma_core()) {
++    dma_timer = pulp_get_timer();
++    dma_wait(dma_id_out_C[(itr_n - 1) % 2]);
++    dma_time += pulp_get_timer() - dma_timer;
++  }
++
++  asm volatile("fence");
++  pulp_barrier();
++  asm volatile("fence");
++
++  if (is_dma_core()) {
++    all_time = pulp_get_timer() - all_timer;
++    extern struct PerfCyclesDev perf_cycles_dev;
++    perf_cycles_dev.tot = all_time;
++    perf_cycles_dev.dma = dma_time;
++    perf_cycles_dev.issue = issue_time;
++    perf_cycles_dev.compute = compute_time;
++  }
++
++  asm volatile("fence");
++  pulp_barrier();
++
++end:
++  return 0;
++omp_exit:;
++
++  return 0;
++}
++
++#pragma omp end declare target
++#endif
+diff --git a/driver/level3/level3_hero_dev_common.h b/driver/level3/level3_hero_dev_common.h
+new file mode 100644
+index 000000000..cb9e92a7b
+--- /dev/null
++++ b/driver/level3/level3_hero_dev_common.h
+@@ -0,0 +1,18 @@
++#pragma once
++
++
++#include <stdint.h>
++
++#ifdef __HERO_DEV
++#pragma omp declare target
++void DMA_LOAD_A_TILE(uint64_t dst_addr, uint64_t src_addr, uint32_t rows_to_process, uint32_t ks_to_process, uint32_t ld, uint32_t row_idx, uint32_t k_idx, uint32_t trans, uint8_t elem_size);
++void DMA_LOAD_B_TILE(uint64_t dst_addr, uint64_t src_addr, uint32_t cols_to_process, uint32_t ks_to_process,uint32_t ld, uint32_t col_idx, uint32_t k_idx, uint32_t trans, uint8_t elem_size);
++void DMA_LOAD_C_TILE(uint64_t l3_base_addr, uint64_t l1_base_addr, uint32_t rows_to_process, uint32_t cols_to_process, uint32_t ld, uint32_t row_idx, uint32_t col_idx, uint32_t out, uint8_t elem_size);
++
++int gemm_fp64_compute_loop(uint32_t m, uint32_t n, uint32_t k, uint32_t transa, uint32_t transb, double alpha, double beta, uint32_t lda, uint32_t ldc, double* A, double* B, double* C);
++int gemm_fp32_compute_loop(uint32_t m, uint32_t n, uint32_t k, uint32_t transa, uint32_t transb, float alpha, float beta, uint32_t lda, uint32_t ldc, float* A, float* B, float* C);
++
++int dev_gemm(uint32_t m, uint32_t n, uint32_t k, uint32_t trans_a, uint32_t trans_b, uint8_t elem_size, uint64_t alpha, uint64_t beta, uint64_t a_dev_io, uint32_t lda, uint64_t b_dev_io, uint32_t ldb, uint64_t c_dev_io, uint32_t ldc);
++
++#pragma omp end declare target
++#endif
+\ No newline at end of file
+diff --git a/driver/level3/level3_hero_mem.c b/driver/level3/level3_hero_mem.c
+new file mode 100644
+index 000000000..111143d09
+--- /dev/null
++++ b/driver/level3/level3_hero_mem.c
+@@ -0,0 +1,24 @@
++// Copyright 2025 ETH Zurich and University of Bologna.
++// Licensed under the Apache License, Version 2.0, see LICENSE for details.
++// SPDX-License-Identifier: Apache-2.0
++//
++// Author: Jonas Martin <martinjo@student.ethz.ch>
++
++
++// This defines some gobal memory pointers used in the HERO device code
++// This is done here because the level3 code is compiled multiple times and would lead to multiple
++// definitions of the same global variables
++
++#include "omp.h"
++#include "level3_hero_mem.h"
++
++#ifndef LEVEL3_HERO_MEM_DEFINED
++#define LEVEL3_HERO_MEM_DEFINED
++
++#ifdef __HERO_DEV
++
++#pragma omp declare target
++#pragma omp end declare target
++#endif // __HERO_DEV
++
++#endif // LEVEL3_HERO_MEM_DEFINED
+diff --git a/driver/level3/level3_hero_mem.h b/driver/level3/level3_hero_mem.h
+new file mode 100644
+index 000000000..4bebfd529
+--- /dev/null
++++ b/driver/level3/level3_hero_mem.h
+@@ -0,0 +1,20 @@
++// Copyright 2025 ETH Zurich and University of Bologna.
++// Licensed under the Apache License, Version 2.0, see LICENSE for details.
++// SPDX-License-Identifier: Apache-2.0
++//
++// Author: Jonas Martin <martinjo@student.ethz.ch>
++
++#ifndef LEVEL3_HERO_MEM_H
++#define LEVEL3_HERO_MEM_H
++
++#ifdef __HERO
++#ifndef __HERO_DEV
++#define __HERO_HOST
++#endif // __HERO_HOST
++#endif // __HERO
++
++#define M_TILESIZE_MAX 32
++#define N_TILESIZE_MAX 32
++#define K_TILESIZE_MAX 64
++
++#endif // LEVEL3_HERO_MEM_H
+diff --git a/driver/others/Makefile b/driver/others/Makefile
+index ff7e3e96d..c02be46cc 100644
+--- a/driver/others/Makefile
++++ b/driver/others/Makefile
+@@ -5,6 +5,14 @@ COMMONOBJS	 = memory.$(SUFFIX) xerbla.$(SUFFIX) c_abs.$(SUFFIX) z_abs.$(SUFFIX)
+ 
+ #COMMONOBJS	+= slamch.$(SUFFIX) slamc3.$(SUFFIX) dlamch.$(SUFFIX)  dlamc3.$(SUFFIX)
+ 
++
++memory.$(SUFFIX) : openblas_hero_init.hero-out.ll openblas_hero_mem.hero-out.ll # TODO Find a better actual dependency so that openblas_hero_init gets built
++openblas_hero_init.hero-in.ll: hero_init.c
++openblas_hero_mem.hero-in.ll: hero_mem.c
++
++$(eval $(call register_hero_kernel,openblas_hero_init,hero_init.c,))
++$(eval $(call register_hero_kernel,openblas_hero_mem,hero_mem.c,))
++
+ ifdef SMP
+ COMMONOBJS	+= blas_server.$(SUFFIX) divtable.$(SUFFIX) blasL1thread.$(SUFFIX) blas_server_callback.$(SUFFIX)
+ ifneq ($(NO_AFFINITY), 1)
+diff --git a/driver/others/hero_defines.h b/driver/others/hero_defines.h
+new file mode 100644
+index 000000000..6af9a47a8
+--- /dev/null
++++ b/driver/others/hero_defines.h
+@@ -0,0 +1,85 @@
++// Copyright 2025 ETH Zurich and University of Bologna.
++// Licensed under the Apache License, Version 2.0, see LICENSE for details.
++// SPDX-License-Identifier: Apache-2.0
++//
++// Author: Jonas Martin <martinjo@student.ethz.ch>
++
++#pragma once
++
++#include <inttypes.h>
++
++// Helpers
++#define CONCAT(a, b) a##b
++#define EXPAND_AND_CONCAT(a, b) CONCAT(a, b)
++#define ALIGN_UP(size, align) ((size%align==0) ? (size) : (size) + (align) - ((size)%(align)))
++#define ALIGN_DOWN(size, align) ((size%align==0) ? (size) : (size) - ((size)%(align)))
++#define MAX(a,b) ((a)>(b)?(a):(b))
++#define MIN(a,b) ((a)<(b)?(a):(b))
++#define likely(x) __builtin_expect(!!(x), 1)
++#define unlikely(x) __builtin_expect(!!(x), 0)
++
++// Define __HERO_HOST if we are not on device
++#ifdef __HERO
++#ifndef __HERO_DEV
++#define __HERO_HOST
++#endif // __HERO_HOST
++#endif // __HERO
++
++// If we are on device, define types (common.h for host)
++#ifdef __HERO_DEV
++#if defined(DOUBLE)
++#define FLOAT	double
++#else
++#define FLOAT	float
++#endif
++typedef long BLASLONG;
++#define IFLOAT FLOAT
++#endif // __HERO_DEV
++
++// If we are on host, also define some runtime types
++#ifdef __HERO_HOST
++typedef uint32_t dma_txid_t;
++#endif
++
++// Includes for host
++#ifdef __HERO_HOST
++#include "common.h"
++#include "libhero/host/hero_api.h"
++#include "libhero/host/debug.h"
++#endif // __HERO_HOST
++
++// On device, define printf helper
++#ifdef __HERO_DEV
++#pragma omp declare target
++#define printf printf_
++extern int printf_(__device const char* format, ...);
++#define printf_core0 if(pulp_get_core_id()==0) printf
++
++// Includes for device
++#include "encoding.h"
++#include "libhero/device/hero_64.h"
++
++#ifdef __HERO_CARFIELD_SPATZ_CLUSTER
++#include "carfield/spatz_runtime.h"
++#endif // __HERO_CARFIELD_SPATZ_CLUSTER
++#ifdef __HERO_CARFIELD_SNITCH_CLUSTER
++#include "carfield/snitch_runtime.h"
++#endif // __HERO_CARFIELD_SNITCH_CLUSTER
++
++#include "driver/others/hero_mem.h"
++
++struct PerfCyclesDev {
++  uint32_t tot;
++  uint32_t dma;
++  uint32_t issue;
++  uint32_t compute;
++};
++
++/////////////////////////
++// Device helpers      //
++/////////////////////////
++
++#define DEBUG_DMA 0
++
++#pragma omp end declare target
++#endif // __HERO_DEV
+diff --git a/driver/others/hero_init.c b/driver/others/hero_init.c
+new file mode 100644
+index 000000000..7cedbe4f3
+--- /dev/null
++++ b/driver/others/hero_init.c
+@@ -0,0 +1,16 @@
++#include "hero_defines.h"
++
++#ifdef __HERO
++
++__attribute__((noinline)) __attribute__((constructor)) void openblas_hero_init() {
++  #ifdef __HERO_HOST
++  const char *use_hero = getenv("OPENBLAS_USE_HERO");
++  if(!use_hero || strtol(use_hero, NULL, 10) == 0) return;
++  #endif
++  #pragma omp target device(1)
++    {
++        asm volatile ("nop");
++    }
++}
++
++#endif // HERO
+diff --git a/driver/others/hero_mem.c b/driver/others/hero_mem.c
+new file mode 100644
+index 000000000..10fc686b6
+--- /dev/null
++++ b/driver/others/hero_mem.c
+@@ -0,0 +1,234 @@
++// Copyright 2025 ETH Zurich and University of Bologna.
++// Licensed under the Apache License, Version 2.0, see LICENSE for details.
++// SPDX-License-Identifier: Apache-2.0
++//
++// Author: Jonas Martin <martinjo@student.ethz.ch>
++
++
++// This defines some gobal memory pointers used in the HERO device code
++// This is done here because the level3 code is compiled multiple times and would lead to multiple
++// definitions of the same global variables
++
++#include "omp.h"
++
++#include "hero_mem.h"
++
++#ifdef __HERO_DEV
++
++#pragma omp declare target
++__device __attribute__((aligned(8))) uint8_t l1_buffer_init [HERO_L1_BUFFER_SIZE] __attribute__((section(".noinit_l1"))) __attribute__((used));
++__attribute__((section(".noinit_l1"))) volatile uint32_t dma_timer, dma_time, all_timer, all_time, issue_timer, issue_timer_in, issue_time_in, issue_time, compute_timer, compute_time_single, compute_time;
++
++
++/////////////////////////
++// Device helpers      //
++/////////////////////////
++
++static inline void memzero_device(uint64_t dst, size_t size)
++{
++  __device uint8_t *p = (__device uint8_t *)dst;
++  for (size_t i = 0; i < size; i++)
++    p[i] = 0;
++}
++
++dma_txid_t dma_1d(uint64_t dst, uint64_t src, size_t size)
++{
++  if(DEBUG_DMA) {
++    printf("dma1d: dst=%llx src=%llx size=%x\n", dst, src, size);
++  }
++  if (src == 0x000dead0) {
++    // printf("Warning: dma_1d with src=ZERO_MEM, using memset instead (dst=%llx,size=%x)\n", dst, size);
++    memzero_device(dst, size);
++    return 0;
++  } else if ( unlikely( !IS_ALLOWED(src) || !IS_ALLOWED(dst) || !IS_ALLOWED(src+size) || !IS_ALLOWED(dst+size)) ) {
++    printf("Error: DMA transfer not allowed! (src=%llx,dst=%llx,size=%x)\n", src, dst, size);
++    return (dma_txid_t) -1;
++  }
++  
++  return dma_start_1d_wideptr(dst, src, size);
++}
++
++dma_txid_t dma_2d(uint64_t dst, uint64_t src, size_t size, size_t dst_stride, size_t src_stride, size_t repeat)
++{
++  if(DEBUG_DMA) {
++    printf("dma2d: dst=%llx src=%llx size=%x dst_stride=%u src_stride=%u repeat=%u\n", dst, src, size, dst_stride, src_stride, repeat);
++  }
++  if (src == 0x000dead0) {
++    // printf("Warning: dma_2d with src=ZERO_MEM, using memset instead (dst=%llx,size=%x,repeat=%u)\n", dst, size, repeat);
++    for (size_t r = 0; r < repeat; r++) {
++      memzero_device(dst + r * dst_stride, size);
++    }
++    return 0;
++  } else if( unlikely(!IS_ALLOWED(src) || !IS_ALLOWED(dst) || !IS_ALLOWED(src+src_stride*repeat+size) || !IS_ALLOWED(dst+dst_stride*repeat+size)) ) {
++    printf("Error: DMA transfer not allowed! (src=%llx,dst=%llx,size=%x,repeat=%u)\n", src, dst, size, repeat);
++    return (dma_txid_t) -1;
++  }
++
++  return dma_start_2d_wideptr(dst, src, size, dst_stride, src_stride, repeat);
++}
++
++dma_txid_t dma_tile_in(const uint64_t dst_orig, const uint64_t src_orig, const uint32_t m, const uint32_t n, const uint32_t mm, const uint32_t nn, const uint32_t m_tile, const uint32_t n_tile, const size_t elem_size) {
++  dma_txid_t last_id = 0;
++  int num_cols_pad = nn + n_tile - n;
++  int num_rows_pad = mm + m_tile - m;
++
++  uint64_t dst = dst_orig;
++  uint64_t src = src_orig + (mm * n + nn) * elem_size;
++  uint32_t size = n_tile * elem_size;
++  uint32_t dst_stride = n_tile * elem_size;
++  uint32_t src_stride = n * elem_size;
++  uint32_t repeat = m_tile;
++
++  if ( likely( num_cols_pad <= 0 && num_rows_pad <= 0 )) {
++    last_id = dma_2d(dst, src, size, dst_stride, src_stride, repeat);
++  } else if ( num_cols_pad <= 0 && num_rows_pad > 0 ) {
++    // Pad rows
++    repeat = m-mm;
++    last_id = MAX(last_id, dma_2d(dst, src, size, dst_stride, src_stride, repeat));
++    dst += dst_stride * repeat;
++    src  = ZERO_MEM;
++    src_stride = 0;
++    repeat = num_rows_pad;
++    last_id = MAX(last_id, dma_2d(dst, src, size, dst_stride, src_stride, repeat));
++  } else if (num_cols_pad > 0 && num_rows_pad <= 0 ) {
++    // Pad cols
++    size = (n - nn) * elem_size;
++    last_id = MAX(last_id, dma_2d(dst, src, size, dst_stride, src_stride, repeat));
++    dst += size;
++    src  = ZERO_MEM;
++    src_stride = 0;
++    size = num_cols_pad * elem_size;
++    last_id = MAX(last_id, dma_2d(dst, src, size, dst_stride, src_stride, repeat));
++  } else {
++    // Double padding
++    size = (n - nn) * elem_size;
++    repeat = m-mm;
++    last_id = MAX(last_id, dma_2d(dst, src, size, dst_stride, src_stride, repeat));
++    // Pad cols
++    dst += size;
++    src  = ZERO_MEM;
++    src_stride = 0;
++    size = num_cols_pad * elem_size;
++    last_id = MAX(last_id, dma_2d(dst, src, size, dst_stride, src_stride, repeat));
++    // Pad rows
++    dst  = dst_orig + dst_stride * repeat;
++    size = n_tile * elem_size;
++    repeat = num_rows_pad;
++    last_id = MAX(last_id, dma_2d(dst, src, size, dst_stride, src_stride, repeat));
++  }
++  return last_id;
++}
++
++dma_txid_t dma_tile_out(const uint64_t dst_orig, const uint64_t src_orig, const uint32_t m, const uint32_t n, const uint32_t mm, const uint32_t nn, const uint32_t m_tile, const uint32_t n_tile, const size_t elem_size) {
++  dma_txid_t last_id = 0;
++  int num_cols_pad = nn + n_tile - n;
++  int num_rows_pad = mm + m_tile - m;
++
++  uint64_t dst = dst_orig + (mm * n + nn) * elem_size;
++  uint64_t src = src_orig;
++  uint32_t size = n_tile * elem_size;
++  uint32_t dst_stride = n * elem_size;
++  uint32_t src_stride = n_tile * elem_size;
++  uint32_t repeat = m_tile;
++  //printf("dma2d: dst=%llx src=%llx size=%x dst_stride=%u src_stride=%u repeat=%u\n", dst, src, size, dst_stride, src_stride, repeat);
++  if ( likely( num_cols_pad <= 0 && num_rows_pad <= 0 )) {
++    last_id = dma_2d(dst, src, size, dst_stride, src_stride, repeat);
++  } else if ( num_cols_pad <= 0 && num_rows_pad > 0 ) {
++    // Unpad rows
++    repeat = m-mm;
++    last_id = dma_2d(dst, src, size, dst_stride, src_stride, repeat);
++  } else if (num_cols_pad > 0 && num_rows_pad <= 0 ) {
++    // Unpad cols
++    size = (n - nn) * elem_size;
++    last_id = dma_2d(dst, src, size, dst_stride, src_stride, repeat);
++  } else {
++    // Unpad both
++    size = (n - nn) * elem_size;
++    repeat = m-mm;
++    last_id = dma_2d(dst, src, size, dst_stride, src_stride, repeat);
++  }
++  return last_id;
++}
++
++dma_txid_t dma_vec_in(const uint64_t dst_orig, const uint64_t src_orig, const uint32_t n, const uint32_t nn, const uint32_t n_tile, const size_t elem_size) {
++  dma_txid_t last_id = 0;
++  int num_cols_pad = nn + n_tile - n;
++
++  uint64_t dst = dst_orig;
++  uint64_t src = src_orig + nn * elem_size;
++  uint32_t size = n_tile * elem_size;
++
++  if ( likely( num_cols_pad <= 0 )) {
++    last_id = dma_1d(dst, src, size);
++  } else {
++    // Pad cols
++    size = (n - nn) * elem_size;
++    last_id = MAX(last_id, dma_1d(dst, src, size));
++    dst += size;
++    src  = ZERO_MEM;
++    size = num_cols_pad * elem_size;
++    last_id = MAX(last_id, dma_1d(dst, src, size));
++  }
++  return last_id;
++}
++
++dma_txid_t dma_vec_out(const uint64_t dst_orig, const uint64_t src_orig, const uint32_t n, const uint32_t nn, const uint32_t n_tile, const size_t elem_size) {
++  dma_txid_t last_id;
++  int num_cols_pad = nn + n_tile - n;
++
++  uint64_t dst = dst_orig + nn * elem_size;
++  uint64_t src = src_orig;
++  uint32_t size = n_tile * elem_size;
++
++  if ( likely( num_cols_pad <= 0 )) {
++    last_id = dma_1d(dst, src, size);
++  } else {
++    // Unpad cols
++    size = (n - nn) * elem_size;
++    last_id = dma_1d(dst, src, size);
++  }
++  return last_id;
++}
++
++void print_matrix(const int core_idx, char name[16], const uint64_t ptr, const uint32_t m, const uint32_t n, const uint32_t lda, int element_size) {
++  if(pulp_get_core_id() != core_idx)
++    return;
++  printf("-- %s (%llx)", name, ptr);
++  if(!IS_ALLOWED(ptr)) {
++    printf("I can't access this address.\n");
++    return;
++  }
++  for(int i = 0; i < m; i++) {
++    printf("\n");
++    for (int j = 0; j < n; j++) {
++      if (element_size == 8) {
++        printf("%.2f ", ((__device double *)ptr)[i*lda + j]);
++      } else {
++        printf("%.2f ", ((__device float *)ptr)[i*lda + j]);
++      }
++    }
++  }
++  printf("\n");
++}
++
++void print_vector(const int core_idx, char name[16], const uint64_t ptr, const uint32_t n, const uint32_t inc, int element_size) {
++  if(pulp_get_core_id() != core_idx)
++    return;
++  printf("-- %s (%llx)\n", name, ptr);
++  if(!IS_ALLOWED(ptr)) {
++    printf("I can't access this address.\n");
++    return;
++  }
++  for(int k = 0; k < n; k++) {
++    if (element_size == 8) {
++      printf("%.2f ", ((__device double *)ptr)[k*inc]);
++    } else {
++      printf("%.2f ", ((__device float *)ptr)[k*inc]);
++    }
++  }
++  printf("\n");
++}
++
++#pragma omp end declare target
++
++#endif // __HERO_DEV
+diff --git a/driver/others/hero_mem.h b/driver/others/hero_mem.h
+new file mode 100644
+index 000000000..69b5dbd48
+--- /dev/null
++++ b/driver/others/hero_mem.h
+@@ -0,0 +1,35 @@
++// Copyright 2025 ETH Zurich and University of Bologna.
++// Licensed under the Apache License, Version 2.0, see LICENSE for details.
++// SPDX-License-Identifier: Apache-2.0
++//
++// Author: Jonas Martin <martinjo@student.ethz.ch>
++
++#pragma once
++
++#include "hero_defines.h"
++
++#ifdef __HERO_DEV
++
++#define HERO_L1_BUFFER_SIZE (100*1024)
++
++#pragma omp declare target
++extern __device __attribute__((aligned(8))) uint8_t l1_buffer_init [HERO_L1_BUFFER_SIZE] __attribute__((section(".noinit_l1")));
++extern __attribute__((section(".noinit_l1"))) volatile uint32_t dma_timer, dma_time, all_timer, all_time, issue_timer, issue_timer_in, issue_time_in, issue_time, compute_timer, compute_time_single, compute_time;
++
++dma_txid_t dma_1d(uint64_t dst, uint64_t src, size_t size);
++dma_txid_t dma_2d(uint64_t dst, uint64_t src, size_t size, size_t dst_stride, size_t src_stride, size_t repeat);
++dma_txid_t dma_tile_in(const uint64_t dst_orig, const uint64_t src_orig, const uint32_t m, const uint32_t n, const uint32_t mm, const uint32_t nn, const uint32_t m_tile, const uint32_t n_tile, const size_t elem_size);
++dma_txid_t dma_tile_out(const uint64_t dst_orig, const uint64_t src_orig, const uint32_t m, const uint32_t n, const uint32_t mm, const uint32_t nn, const uint32_t m_tile, const uint32_t n_tile, const size_t elem_size);
++dma_txid_t dma_vec_in(const uint64_t dst_orig, const uint64_t src_orig, const uint32_t n, const uint32_t nn, const uint32_t n_tile, const size_t elem_size);
++dma_txid_t dma_vec_out(const uint64_t dst_orig, const uint64_t src_orig, const uint32_t n, const uint32_t nn, const uint32_t n_tile, const size_t elem_size);
++void print_matrix(const int core_idx, char name[16], const uint64_t ptr, const uint32_t m, const uint32_t n, const uint32_t lda, int element_size);
++void print_vector(const int core_idx, char name[16], const uint64_t ptr, const uint32_t n, const uint32_t inc, int element_size);
++
++#pragma omp end declare target
++
++//#define HERO_ALLOCATE_L1(nameprev, size, name) l1_buffer_##nameprev; const __device uint8_t *l1_buffer_##name = (__device uint8_t *)l1_buffer_##nameprev + (size); if (l1_buffer_##name > l1_buffer_init+HERO_L1_BUFFER_SIZE) printf_core0("Overflow %lx %lx\n\r", l1_buffer_##name, l1_buffer_init+HERO_L1_BUFFER_SIZE);
++
++#define HERO_ALLOCATE_INIT() __device void *l1_buffer = l1_buffer_init;
++#define HERO_ALLOCATE_L1(size) l1_buffer; l1_buffer += size; if (l1_buffer > (__device void*)l1_buffer_init+HERO_L1_BUFFER_SIZE) printf_core0("Overflow %p > %p\n\r", l1_buffer, l1_buffer_init+HERO_L1_BUFFER_SIZE);
++
++#endif // __HERO_DEV
+diff --git a/exports/Makefile b/exports/Makefile
+index 668a4866e..761e27643 100644
+--- a/exports/Makefile
++++ b/exports/Makefile
+@@ -226,13 +226,14 @@ ifeq ($(OSNAME), $(filter $(OSNAME),OpenBSD NetBSD))
+ so : ../$(LIBSONAME)
+ 
+ ifeq (, $(SYMBOLPREFIX)$(SYMBOLSUFFIX))
+-../$(LIBSONAME) : ../$(LIBNAME) linktest.c
++../$(LIBSONAME) : ../$(LIBNAME) $(BLASOBJS_HERO) linktest.c
+ else
+ ../$(LIBNAME).renamed : ../$(LIBNAME) objcopy.def
+ 	$(OBJCOPY) --redefine-syms objcopy.def ../$(LIBNAME) ../$(LIBNAME).renamed
+-../$(LIBSONAME) : ../$(LIBNAME).renamed linktest.c
++../$(LIBSONAME) : ../$(LIBNAME).renamed $(BLASOBJS_HERO) linktest.c
+ endif
+-	$(CC) $(CFLAGS) $(LDFLAGS)  -shared -o ../$(LIBSONAME) \
++	$(info "Osname is $(OSNAME)")
++	$(CC) $(CFLAGS) $(BLASOBJS_HERO) $(LDFLAGS) -shared -o ../$(LIBSONAME) \
+ 	-Wl,--whole-archive $< -Wl,--no-whole-archive \
+ 	$(FEXTRALIB) $(EXTRALIB)
+ 	$(CC) $(CFLAGS) $(LDFLAGS) -w -o linktest linktest.c ../$(LIBSONAME) $(FEXTRALIB) && echo OK.
+diff --git a/interface/gemm.c b/interface/gemm.c
+index 4537b6a78..e308ba184 100644
+--- a/interface/gemm.c
++++ b/interface/gemm.c
+@@ -262,6 +262,40 @@ void NAME(char *TRANSA, char *TRANSB,
+   if (transB == 'R') transb = 2;
+   if (transB == 'C') transb = 3;
+ #endif
++  #ifdef __HERO
++  const char *use_hero = getenv("OPENBLAS_USE_HERO");
++  // In the HERO kernel the matrix is expected to be in row major order,
++  // the Fortran interface however expects col major order. 
++  if(use_hero && strlen(use_hero) > 0) {
++    args.m = *N;
++    args.n = *M;
++    args.k = *K;
++    args.a = (void *)b;
++    args.b = (void *)a;
++    args.c = (void *)c;
++
++    int trans_temp = transa;
++    transa = transb;
++    transb = trans_temp;
++
++    args.lda = *ldB;
++    args.ldb = *ldA;
++
++    info = 0;
++    if (args.ldc < args.n) info = 13;
++    if (args.ldb < /*ncolb*/1)  info = 10;
++    if (args.lda < /*ncola*/1)  info =  8;
++    if (args.k < 0)        info =  5;
++    if (args.n < 0)        info =  4;
++    if (args.m < 0)        info =  3;
++    if (transb < 0)        info =  2;
++    if (transa < 0)        info =  1;
++
++    // printf("HERO GEMM: ta: %u tb: %u m: %u n: %u k: %u lda: %u ldb: %u ldc: %u a: %llx b: %llx c: %llx\n",transa, transb, args.m, args.n, args.k, args.lda, args.ldb, args.ldc, (unsigned long)a, (unsigned long)b, (unsigned long)c);
++
++  }else
++  #endif //__HERO
++  {
+ 
+   nrowa = args.m;
+   if (transa & 1) nrowa = args.k;
+@@ -278,6 +312,7 @@ void NAME(char *TRANSA, char *TRANSB,
+   if (args.m < 0)        info =  3;
+   if (transb < 0)        info =  2;
+   if (transa < 0)        info =  1;
++  }
+ 
+   if (info){
+     BLASFUNC(xerbla)(ERROR_NAME, &info, sizeof(ERROR_NAME));
+@@ -416,6 +451,59 @@ void CNAME(enum CBLAS_ORDER order, enum CBLAS_TRANSPOSE TransA, enum CBLAS_TRANS
+   }
+ 
+   if (order == CblasRowMajor) {
++    #ifdef __HERO
++    const char *use_hero = getenv("OPENBLAS_USE_HERO");
++    // If we use HERO we want to skip the conversion from row major to col major, due to performance reasons. TODO Check what happens if we use CblasColMajor
++    if(use_hero && strlen(use_hero) > 0) {
++      args.m = m;
++      args.n = n;
++      args.k = k;
++
++      args.a = (void *)a;
++      args.b = (void *)b;
++      args.c = (void *)c;
++
++      args.lda = lda;
++      args.ldb = ldb;
++      args.ldc = ldc;
++
++      if (TransA == CblasNoTrans)     transa = 0;
++      if (TransA == CblasTrans)       transa = 1;
++  #ifndef COMPLEX
++      if (TransA == CblasConjNoTrans) transa = 0;
++      if (TransA == CblasConjTrans)   transa = 1;
++  #else
++      if (TransA == CblasConjNoTrans) transa = 2;
++      if (TransA == CblasConjTrans)   transa = 3;
++  #endif
++      if (TransB == CblasNoTrans)     transb = 0;
++      if (TransB == CblasTrans)       transb = 1;
++  #ifndef COMPLEX
++      if (TransB == CblasConjNoTrans) transb = 0;
++      if (TransB == CblasConjTrans)   transb = 1;
++  #else
++      if (TransB == CblasConjNoTrans) transb = 2;
++      if (TransB == CblasConjTrans)   transb = 3;
++  #endif
++    blasint ncola, ncolb;
++    ncola = args.k;
++    if (transa & 1) ncola = args.m;
++    ncolb = args.n;
++    if (transb & 1) ncolb = args.k;
++
++    info = -1;
++
++    if (args.ldc < args.n) info = 13;
++    if (args.ldb < ncolb)  info = 10;
++    if (args.lda < ncola)  info =  8;
++    if (args.k < 0)        info =  5;
++    if (args.n < 0)        info =  4;
++    if (args.m < 0)        info =  3;
++    if (transb < 0)        info =  2;
++    if (transa < 0)        info =  1;
++    } else
++    #endif //__HERO
++    {
+     args.m = n;
+     args.n = m;
+     args.k = k;
+@@ -462,9 +550,10 @@ void CNAME(enum CBLAS_ORDER order, enum CBLAS_TRANSPOSE TransA, enum CBLAS_TRANS
+     if (args.m < 0)        info =  3;
+     if (transb < 0)        info =  2;
+     if (transa < 0)        info =  1;
+-
++    }
+   }
+ 
++
+   if (info >= 0) {
+     BLASFUNC(xerbla)(ERROR_NAME, &info, sizeof(ERROR_NAME));
+     return;
+diff --git a/kernel/Makefile.L2 b/kernel/Makefile.L2
+index 0332ba722..27578f6b2 100644
+--- a/kernel/Makefile.L2
++++ b/kernel/Makefile.L2
+@@ -261,19 +261,29 @@ SBBLASOBJS     += \
+ endif
+ 
+ ifneq "$(or $(BUILD_SINGLE), $(BUILD_DOUBLE), $(BUILD_COMPLEX))" ""
+-$(KDIR)sgemv_n$(TSUFFIX).$(SUFFIX)  $(KDIR)sgemv_n$(TSUFFIX).$(PSUFFIX)  : $(KERNELDIR)/$(SGEMVNKERNEL) $(TOPDIR)/common.h $(GEMVDEP)
+-	$(CC) -c $(CFLAGS) -UDOUBLE -UCOMPLEX  -UTRANS $< -o $@
+ 
+-$(KDIR)sgemv_t$(TSUFFIX).$(SUFFIX)  $(KDIR)sgemv_t$(TSUFFIX).$(PSUFFIX)  : $(KERNELDIR)/$(SGEMVTKERNEL) $(TOPDIR)/common.h $(GEMVDEP)
+-	$(CC) -c $(CFLAGS) -UDOUBLE -UCOMPLEX  -DTRANS  $< -o $@
++$(eval $(call register_hero_kernel,sgemv_n$(TSUFFIX)_hero,riscv64/gemv_n_hero.c,-UDOUBLE -UCOMPLEX -UTRANS))
++
++$(KDIR)sgemv_n$(TSUFFIX).$(SUFFIX)  $(KDIR)sgemv_n$(TSUFFIX).$(PSUFFIX)  : $(KERNELDIR)/$(SGEMVNKERNEL) $(TOPDIR)/common.h $(GEMVDEP) sgemv_n$(TSUFFIX)_hero.hero-out.ll
++	$(CC) -c $(CFLAGS) -UDOUBLE -UCOMPLEX  -UTRANS -UCNAMEKERN -DCNAMEKERN=sgemv_n_hero_kern $< -o $@
++
++$(eval $(call register_hero_kernel,sgemv_t$(TSUFFIX)_hero,riscv64/gemv_t_hero.c,-UDOUBLE -UCOMPLEX -DTRANS))
++
++$(KDIR)sgemv_t$(TSUFFIX).$(SUFFIX)  $(KDIR)sgemv_t$(TSUFFIX).$(PSUFFIX)  : $(KERNELDIR)/$(SGEMVTKERNEL) $(TOPDIR)/common.h $(GEMVDEP) sgemv_t$(TSUFFIX)_hero.hero-out.ll
++	$(CC) -c $(CFLAGS) -UDOUBLE -UCOMPLEX -UCNAMEKERN -DCNAMEKERN=sgemv_t_hero_kern -DTRANS  $< -o $@
+ endif
+ 
+ ifneq "$(or $(BUILD_DOUBLE),$(BUILD_COMPLEX16))" ""
+-$(KDIR)dgemv_n$(TSUFFIX).$(SUFFIX)  $(KDIR)dgemv_n$(TSUFFIX).$(PSUFFIX)  : $(KERNELDIR)/$(DGEMVNKERNEL) $(TOPDIR)/common.h $(GEMVDEP)
+-	$(CC) -c $(CFLAGS) -DDOUBLE -UCOMPLEX  -UTRANS $< -o $@
+ 
+-$(KDIR)dgemv_t$(TSUFFIX).$(SUFFIX)  $(KDIR)dgemv_t$(TSUFFIX).$(PSUFFIX)  : $(KERNELDIR)/$(DGEMVTKERNEL) $(TOPDIR)/common.h $(GEMVDEP)
+-	$(CC) -c $(CFLAGS) $(FMAFLAG) -DDOUBLE -UCOMPLEX  -DTRANS $< -o $@
++$(eval $(call register_hero_kernel,$(KDIR)dgemv_n$(TSUFFIX)_hero,riscv64/gemv_n_hero.c,-DDOUBLE -UCOMPLEX -UTRANS))
++
++$(KDIR)dgemv_n$(TSUFFIX).$(SUFFIX)  $(KDIR)dgemv_n$(TSUFFIX).$(PSUFFIX)  : $(KERNELDIR)/$(DGEMVNKERNEL) $(TOPDIR)/common.h $(GEMVDEP) dgemv_n$(TSUFFIX)_hero.hero-out.ll
++	$(CC) -c $(CFLAGS) -DDOUBLE -UCOMPLEX  -UTRANS -UCNAMEKERN -DCNAMEKERN=dgemv_n_hero_kern $< -o $@
++
++$(eval $(call register_hero_kernel,$(KDIR)dgemv_t$(TSUFFIX)_hero,riscv64/gemv_t_hero.c,-DDOUBLE -UCOMPLEX -DTRANS))
++
++$(KDIR)dgemv_t$(TSUFFIX).$(SUFFIX)  $(KDIR)dgemv_t$(TSUFFIX).$(PSUFFIX)  : $(KERNELDIR)/$(DGEMVTKERNEL) $(TOPDIR)/common.h $(GEMVDEP) dgemv_t$(TSUFFIX)_hero.hero-out.ll
++	$(CC) -c $(CFLAGS) $(FMAFLAG) -DDOUBLE -UCOMPLEX -UCNAMEKERN -DCNAMEKERN=dgemv_t_hero_kern -DTRANS $< -o $@
+ endif
+ 
+ $(KDIR)qgemv_n$(TSUFFIX).$(SUFFIX)  $(KDIR)qgemv_n$(TSUFFIX).$(PSUFFIX)  : $(KERNELDIR)/$(QGEMVNKERNEL)
+diff --git a/kernel/riscv64/gemv_n.c b/kernel/riscv64/gemv_n.c
+index ef61b245b..8831681cb 100644
+--- a/kernel/riscv64/gemv_n.c
++++ b/kernel/riscv64/gemv_n.c
+@@ -38,6 +38,8 @@ USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+ 
+ #include "common.h"
+ 
++__attribute__((noinline)) int CNAMEKERN(BLASLONG m, BLASLONG n, FLOAT alpha, FLOAT *a, BLASLONG lda, FLOAT *x, BLASLONG inc_x, FLOAT *y, BLASLONG inc_y);
++
+ int CNAME(BLASLONG m, BLASLONG n, BLASLONG dummy1, FLOAT alpha, FLOAT *a, BLASLONG lda, FLOAT *x, BLASLONG inc_x, FLOAT *y, BLASLONG inc_y, FLOAT *buffer)
+ {
+ 	BLASLONG i;
+@@ -46,6 +48,11 @@ int CNAME(BLASLONG m, BLASLONG n, BLASLONG dummy1, FLOAT alpha, FLOAT *a, BLASLO
+ 	FLOAT *a_ptr;
+ 	FLOAT temp;
+ 
++    #ifdef __HERO
++    const char *use_hero = getenv("OPENBLAS_USE_HERO");
++    if(use_hero && strtol(use_hero, NULL, 10) > 0) return CNAMEKERN(m, n, alpha, a, lda, x, inc_x, y, inc_y);
++    #endif
++
+ 	ix = 0;
+ 	a_ptr = a;
+ 
+@@ -56,6 +63,7 @@ int CNAME(BLASLONG m, BLASLONG n, BLASLONG dummy1, FLOAT alpha, FLOAT *a, BLASLO
+ 		for (i=0; i<m; i++)
+ 		{
+ 			y[iy] += temp * a_ptr[i];
++			printf("y[%ld] += %f * a_ptr[%ld] (%f) => %f\n", iy, temp, i, a_ptr[i], y[iy]);
+ 			iy += inc_y;
+ 		}
+ 		a_ptr += lda;
+diff --git a/kernel/riscv64/gemv_n_hero.c b/kernel/riscv64/gemv_n_hero.c
+new file mode 100644
+index 000000000..f2ff58900
+--- /dev/null
++++ b/kernel/riscv64/gemv_n_hero.c
+@@ -0,0 +1,234 @@
++
++#include "omp.h"
++
++#include "driver/others/hero_defines.h"
++
++// M_TILESIZE_MAX must be div by 8
++#define M_TILESIZE_MAX (8*1)
++#define N_TILESIZE_MAX (2)
++
++// Declare device kernel
++#ifdef __HERO_DEV
++#pragma omp declare target
++static int device_gemv_n(const uint32_t m, const uint32_t n, const FLOAT alpha, const uint64_t a_dev_io, const uint32_t lda, const uint64_t x_dev_io, const uint32_t inc_x, const uint64_t y_dev_io, const uint32_t inc_y);
++#pragma omp end declare target
++#endif // __HERO_DEV
++
++/////////////////////////
++// Host offload        //
++/////////////////////////
++
++__attribute__((noinline)) int CNAMEKERN(BLASLONG m, BLASLONG n, FLOAT alpha, FLOAT *a, BLASLONG lda, FLOAT *x, BLASLONG inc_x, FLOAT *y, BLASLONG inc_y) {
++  // Addresses used by the cluster
++  uint64_t a_dev_io = 0, x_dev_io = 0, y_dev_io = 0;
++
++  // Host preparation
++  #ifdef __HERO_HOST
++  // Host addresses
++  FLOAT *a_dev_virt = NULL, *x_dev_virt = NULL, *y_dev_virt = NULL;
++  // Timestamps message
++  char toprint[128];
++
++  printf("Received call to gemv_n_hero with dtype %s, m=%ld, n=%ld, alpha=%f, lda=%ld, inc_x=%ld, inc_y=%ld\n", 
++    (sizeof(FLOAT) == sizeof(double)) ? "double" : "float", m, n, alpha, lda, inc_x, inc_y);
++
++#if !defined(DOUBLE)
++    assert("Transposition operation not supported for float32");
++#endif // DOUBLE
++  const char *use_iommu = getenv("HERO_USE_IOMMU");
++  if(use_iommu && strtol(use_iommu, NULL, 10) > 0) {
++    snprintf(toprint, 128, "data_in_copy_map-gemv-%u-%u", m,n);
++    hero_add_timestamp(toprint, (char *)__func__, 0);
++    
++    // Calculate alignment offsets to fix IOMMU mapping bug
++    uintptr_t a_orig = (uintptr_t)a;
++    uintptr_t x_orig = (uintptr_t)x;
++    uintptr_t y_orig = (uintptr_t)y;
++    
++    uintptr_t a_aligned = ALIGN_DOWN(a_orig, 0x1000);
++    uintptr_t x_aligned = ALIGN_DOWN(x_orig, 0x1000);
++    uintptr_t y_aligned = ALIGN_DOWN(y_orig, 0x1000);
++    
++    size_t a_offset = a_orig - a_aligned;
++    size_t x_offset = x_orig - x_aligned;
++    size_t y_offset = y_orig - y_aligned;
++    
++    pr_debug("Unaligned A: %p, X: %p, Y: %p\n", a, x, y);
++    pr_debug("Aligned A: %p, X: %p, Y: %p\n", (void*)a_aligned, (void*)x_aligned, (void*)y_aligned);
++    pr_debug("Offsets A: %zu, X: %zu, Y: %zu\n", a_offset, x_offset, y_offset);
++
++    // Calculate required sizes including offsets
++    size_t a_size_with_offset = ALIGN_UP(m * n * sizeof(FLOAT) + a_offset, 0x1000);
++    size_t x_size_with_offset = ALIGN_UP(n     * sizeof(FLOAT) + x_offset, 0x1000);
++    size_t y_size_with_offset = ALIGN_UP(m     * sizeof(FLOAT) + y_offset, 0x1000);
++
++    // Map the page-aligned regions
++    uintptr_t a_mapped = (uintptr_t)(hero_iommu_map_virt(NULL, a_size_with_offset, (void*)a_aligned));
++    uintptr_t x_mapped = (uintptr_t)(hero_iommu_map_virt(NULL, x_size_with_offset, (void*)x_aligned));
++    uintptr_t y_mapped = (uintptr_t)(hero_iommu_map_virt(NULL, y_size_with_offset, (void*)y_aligned));
++
++    // Add the offsets to get the correct device addresses
++    a_dev_io = a_mapped + a_offset;
++    x_dev_io = x_mapped + x_offset;
++    y_dev_io = y_mapped + y_offset;
++
++    pr_debug("Mapped A: %p, X: %p, Y: %p\n", (void*)a_mapped, (void*)x_mapped, (void*)y_mapped);
++    pr_debug("Final device A: %p, X: %p, Y: %p\n", (void*)a_dev_io, (void*)x_dev_io, (void*)y_dev_io);
++
++    // Bypass LLC
++    a_dev_io += 0x200000000;
++    x_dev_io += 0x200000000;
++    y_dev_io += 0x200000000;
++  } else {
++    snprintf(toprint, 128, "data_in_copy-gemv-%u-%u", m,n);
++    hero_add_timestamp(toprint, (char *)__func__, 0);
++
++    // Allocation
++    a_dev_virt = (FLOAT *)hero_dev_l3_malloc(NULL, m * n * sizeof(FLOAT),   &a_dev_io);
++    x_dev_virt = (FLOAT *)hero_dev_l3_malloc(NULL, m     * sizeof(FLOAT),   &x_dev_io);
++    y_dev_virt = (FLOAT *)hero_dev_l3_malloc(NULL, n     * sizeof(FLOAT),   &y_dev_io);
++    // If we are on Milk-V make sure we have a bus address (Todo: Resolve this in libhero)
++    a_dev_io &= 0xffffffff;
++    x_dev_io &= 0xffffffff;
++    y_dev_io &= 0xffffffff;
++    // Bypass LLC
++    a_dev_io += 0x200000000;
++    x_dev_io += 0x200000000;
++    y_dev_io += 0x200000000;
++
++    // Copy, Todo: replace by OpenBLAS copy ?
++    memcpy(a_dev_virt, a, m * n * sizeof(FLOAT));
++    memcpy(x_dev_virt, x, m     * sizeof(FLOAT));
++    memcpy(y_dev_virt, y, n     * sizeof(FLOAT));
++  }
++  snprintf(toprint, 128, "enter_omp-gemm-%u-%u", m,n);
++  hero_add_timestamp(toprint, (char *)__func__, 0);
++
++  #endif // __HERO_HOST
++
++  #pragma omp target device(1) map(to:m, n, alpha, a_dev_io, lda, x_dev_io, inc_x, y_dev_io, inc_y)
++    {
++      // Avoid argument optimization on host
++      #pragma clang diagnostic push
++      #pragma clang diagnostic ignored "-Wunused-value"
++      (volatile uint32_t) m;
++      (volatile uint32_t) n;
++      (volatile FLOAT)    alpha;
++      (volatile uint64_t) a_dev_io;
++      (volatile uint32_t) lda;
++      (volatile uint64_t) x_dev_io;
++      (volatile uint32_t) inc_x;
++      (volatile uint64_t) y_dev_io;
++      (volatile uint32_t) inc_y;
++      #pragma clang diagnostic pop
++#ifdef __HERO_DEV
++      device_gemv_n(m,n,alpha,a_dev_io,lda,x_dev_io,inc_x,y_dev_io,inc_y);
++#endif
++  }
++
++#ifdef __HERO_HOST
++
++  // Finish host
++  if(use_iommu && strtol(use_iommu, NULL, 10) > 0) {
++
++  } else {
++    snprintf(toprint, 128, "data_in_copy-gemv-%u-%u", m,n);
++    hero_add_timestamp(toprint, (char *)__func__, 0);
++    // free
++    memcpy(y, y_dev_virt, m * sizeof(FLOAT));
++    hero_dev_l3_free(NULL, (uintptr_t)a_dev_virt, a_dev_io);
++    hero_dev_l3_free(NULL, (uintptr_t)x_dev_virt, x_dev_io);
++    hero_dev_l3_free(NULL, (uintptr_t)y_dev_virt, y_dev_io);
++  }
++
++  snprintf(toprint, 128, "exit_omp-gemv-%u-%u", m,n);
++  hero_add_timestamp(toprint, (char *)__func__, 0);
++
++#endif // __HERO_HOST
++
++  return 0;
++}
++
++/////////////////////////
++// Device declarations //
++/////////////////////////
++
++#ifdef __HERO_DEV
++#pragma omp declare target
++
++/////////////////////////
++// Device kernel       //
++/////////////////////////
++
++static int device_gemv_n(const uint32_t m, const uint32_t n, const FLOAT alpha, const uint64_t a_dev_io, const uint32_t lda, const uint64_t x_dev_io, const uint32_t inc_x, const uint64_t y_dev_io, const uint32_t inc_y) {
++      const int core_idx = pulp_get_core_id();
++
++      if(core_idx == 8) {
++        // dma_bytes_done = 0;
++      }
++
++      HERO_ALLOCATE_INIT()
++      __device FLOAT * const l1_A_tile = (__device FLOAT * const) HERO_ALLOCATE_L1(2 * M_TILESIZE_MAX * N_TILESIZE_MAX * sizeof(FLOAT));
++      __device FLOAT * const l1_X_tile = (__device FLOAT * const) HERO_ALLOCATE_L1(2 * M_TILESIZE_MAX * sizeof(FLOAT));
++      __device FLOAT * const l1_Y_tile = (__device FLOAT * const) HERO_ALLOCATE_L1(2 * N_TILESIZE_MAX * sizeof(FLOAT));
++
++      print_vector(0,"X_io",x_dev_io,m,1,sizeof(FLOAT));
++      print_vector(0,"Y_io",y_dev_io,n,1,sizeof(FLOAT));
++      print_matrix(0,"A_dev_io",a_dev_io,m,n,lda,sizeof(FLOAT));
++      pulp_barrier();
++
++      for(uint32_t mm = 0; mm < m; mm += M_TILESIZE_MAX) {
++        for(uint32_t nn = 0; nn < n; nn += N_TILESIZE_MAX) {
++          printf_core0("m=%d nn=%d\n\r", mm, nn);
++          pulp_barrier();
++          if(core_idx == 8) {
++            dma_tile_in((uint64_t)l1_A_tile, a_dev_io, m, n, mm, nn, M_TILESIZE_MAX, N_TILESIZE_MAX, sizeof(FLOAT));
++            dma_vec_in((uint64_t)l1_X_tile, x_dev_io, m , mm , M_TILESIZE_MAX, sizeof(FLOAT));
++            dma_txid_t dma_id = dma_vec_in((uint64_t)l1_Y_tile, y_dev_io, n, nn , N_TILESIZE_MAX, sizeof(FLOAT));
++
++            dma_wait(dma_id);
++            print_matrix(8,"l1_A_tile",(uint64_t)l1_A_tile,M_TILESIZE_MAX, N_TILESIZE_MAX, N_TILESIZE_MAX, sizeof(FLOAT));
++            print_vector(8,"l1_X_tile",(uint64_t)l1_X_tile,m,1,sizeof(FLOAT));
++            print_vector(8,"l1_Y_tile",(uint64_t)l1_Y_tile,n,1,sizeof(FLOAT));
++          }
++
++          pulp_barrier();
++          // This is actually transposed -> do not support 32-bit SIMD
++          for(uint32_t i = core_idx; i < M_TILESIZE_MAX; i += 8) {
++            for(uint32_t j = 0; j < N_TILESIZE_MAX; j += 1) {
++              // Todo, not supported yet?
++              l1_Y_tile[i] += l1_A_tile[i*N_TILESIZE_MAX + j] * l1_X_tile[j];
++              printf_core0("(gemv_n_hero) y[%u] += %f * a_ptr[%u] (%f) => %f\n", i, l1_X_tile[j], j, l1_A_tile[i*N_TILESIZE_MAX + j], l1_Y_tile[j]);
++            }
++            printf_core0("\n\r");
++          }
++          pulp_barrier();
++
++
++          if(core_idx == 8) {
++            dma_tile_out(a_dev_io, (uint64_t)l1_A_tile, m, n, mm, nn, M_TILESIZE_MAX, N_TILESIZE_MAX, sizeof(FLOAT));
++            dma_txid_t dma_id = dma_vec_out(y_dev_io, (uint64_t)l1_Y_tile, n, nn, N_TILESIZE_MAX, sizeof(FLOAT));
++            dma_wait(dma_id);
++            print_matrix(8,"l1_A_tile_new",(uint64_t)l1_A_tile,M_TILESIZE_MAX, N_TILESIZE_MAX, N_TILESIZE_MAX, sizeof(FLOAT));
++            print_vector(8,"l1_Y_tile_new",(uint64_t)l1_Y_tile,n,1,sizeof(FLOAT));
++          }
++          pulp_barrier();
++        }
++      }
++
++      pulp_barrier();
++
++      print_matrix(0,"A_dev_io",a_dev_io,m,n,lda,sizeof(FLOAT));
++      print_vector(0,"Y_io",y_dev_io,n,1,sizeof(FLOAT));
++
++      pulp_barrier();
++
++      // printf_core0("Finito, dma_bytes_done=%u\r\n", dma_bytes_done);
++
++end:
++    return 0;
++}
++
++
++#pragma omp end declare target
++#endif // __HERO_DEV
+diff --git a/kernel/riscv64/gemv_t.c b/kernel/riscv64/gemv_t.c
+index 169047b72..9e2b6c0bb 100644
+--- a/kernel/riscv64/gemv_t.c
++++ b/kernel/riscv64/gemv_t.c
+@@ -37,6 +37,8 @@ USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+ 
+ #include "common.h"
+ 
++__attribute__((noinline)) int CNAMEKERN(BLASLONG m, BLASLONG n, FLOAT alpha, FLOAT *a, BLASLONG lda, FLOAT *x, BLASLONG inc_x, FLOAT *y, BLASLONG inc_y);
++
+ int CNAME(BLASLONG m, BLASLONG n, BLASLONG dummy1, FLOAT alpha, FLOAT *a, BLASLONG lda, FLOAT *x, BLASLONG inc_x, FLOAT *y, BLASLONG inc_y, FLOAT *buffer)
+ {
+ 	BLASLONG i;
+@@ -48,6 +50,17 @@ int CNAME(BLASLONG m, BLASLONG n, BLASLONG dummy1, FLOAT alpha, FLOAT *a, BLASLO
+ 	iy = 0;
+ 	a_ptr = a;
+ 
++	//printf("Received call to gemv_t with dtype %s, m=%ld, n=%ld, alpha=%f, lda=%ld, inc_x=%ld, inc_y=%ld\n", 
++    //    (sizeof(FLOAT) == sizeof(double)) ? "double" : "float", m, n, alpha, lda, inc_x, inc_y);
++
++    #ifdef __HERO
++    const char *use_hero = getenv("OPENBLAS_USE_HERO");
++	const char *skip_gemv_t = getenv("OPENBLAS_SKIP_GEMV_T");
++    if(use_hero && strtol(use_hero, NULL, 10) > 0)
++		if(!skip_gemv_t || strtol(skip_gemv_t, NULL, 10) == 0)
++			return CNAMEKERN(m, n, alpha, a, lda, x, inc_x, y, inc_y);
++    #endif
++
+ 	for (j=0; j<n; j++)
+ 	{
+ 		temp = 0.0;
+diff --git a/kernel/riscv64/gemv_t_hero.c b/kernel/riscv64/gemv_t_hero.c
+new file mode 100644
+index 000000000..facd6cdb4
+--- /dev/null
++++ b/kernel/riscv64/gemv_t_hero.c
+@@ -0,0 +1,731 @@
++#include "omp.h"
++
++#include "driver/others/hero_defines.h"
++
++// Declare device kernel
++#ifdef __HERO_DEV
++#pragma omp declare target
++static int device_gemv_t(const uint32_t m, const uint32_t n, const FLOAT alpha,
++                         const uint64_t a_dev_io, const uint32_t lda,
++                         const uint64_t x_dev_io, const uint32_t inc_x,
++                         const uint64_t y_dev_io, const uint32_t inc_y);
++#pragma omp end declare target
++#endif // __HERO_DEV
++
++/////////////////////////
++// Host offload        //
++/////////////////////////
++
++__attribute__((noinline)) int CNAMEKERN(BLASLONG m, BLASLONG n, FLOAT alpha,
++                                        FLOAT *a, BLASLONG lda, FLOAT *x,
++                                        BLASLONG inc_x, FLOAT *y,
++                                        BLASLONG inc_y) {
++  // Addresses used by the cluster
++  uint64_t a_dev_io = 0, x_dev_io = 0, y_dev_io = 0;
++
++  // Host preparation
++#ifdef __HERO_HOST
++  // Host addresses
++  FLOAT *a_dev_virt = NULL, *x_dev_virt = NULL, *y_dev_virt = NULL;
++  // Timestamps message
++  char toprint[128];
++
++  printf("Received call to gemv_t_hero with dtype %s, m=%ld, n=%ld, alpha=%f, lda=%ld, inc_x=%ld, inc_y=%ld\n", 
++    (sizeof(FLOAT) == sizeof(double)) ? "double" : "float", m, n, alpha, lda, inc_x, inc_y);
++
++  const char *bypass_llc = getenv("HERO_BYPASS_LLC");
++  const char *use_iommu = getenv("HERO_USE_IOMMU");
++  if (use_iommu && strtol(use_iommu, NULL, 10) > 0) {
++    snprintf(toprint, 128, "data_in_copy_map-gemv-%u-%u", m, n);
++    hero_add_timestamp(toprint, __func__, 0);
++
++    // Calculate alignment offsets to fix IOMMU mapping bug
++    uintptr_t a_orig = (uintptr_t)a;
++    uintptr_t x_orig = (uintptr_t)x;
++    uintptr_t y_orig = (uintptr_t)y;
++
++    uintptr_t a_aligned = ALIGN_DOWN(a_orig, 0x1000);
++    uintptr_t x_aligned = ALIGN_DOWN(x_orig, 0x1000);
++    uintptr_t y_aligned = ALIGN_DOWN(y_orig, 0x1000);
++
++    size_t a_offset = a_orig - a_aligned;
++    size_t x_offset = x_orig - x_aligned;
++    size_t y_offset = y_orig - y_aligned;
++
++    pr_debug("Unaligned A: %p, X: %p, Y: %p\n", a, x, y);
++    pr_debug("Aligned A: %p, X: %p, Y: %p\n", (void *)a_aligned,
++             (void *)x_aligned, (void *)y_aligned);
++    pr_debug("Offsets A: %zu, X: %zu, Y: %zu\n", a_offset, x_offset, y_offset);
++
++    // Calculate required sizes including offsets
++    size_t a_size_with_offset =
++        ALIGN_UP(m * n * sizeof(FLOAT) + a_offset, 0x1000);
++    size_t x_size_with_offset =
++        ALIGN_UP(n * sizeof(FLOAT) + x_offset, 0x1000);
++    size_t y_size_with_offset =
++        ALIGN_UP(m * sizeof(FLOAT) + y_offset, 0x1000);
++
++    // Map the page-aligned regions
++    uintptr_t a_mapped =
++        (uintptr_t)(hero_iommu_map_virt(NULL, a_size_with_offset,
++                                        (void *)a_aligned));
++    uintptr_t x_mapped =
++        (uintptr_t)(hero_iommu_map_virt(NULL, x_size_with_offset,
++                                        (void *)x_aligned));
++    uintptr_t y_mapped =
++        (uintptr_t)(hero_iommu_map_virt(NULL, y_size_with_offset,
++                                        (void *)y_aligned));
++
++    // Add the offsets to get the correct device addresses
++    a_dev_io = a_mapped + a_offset;
++    x_dev_io = x_mapped + x_offset;
++    y_dev_io = y_mapped + y_offset;
++
++    pr_debug("Mapped A: %p, X: %p, Y: %p\n", (void *)a_mapped, (void *)x_mapped,
++             (void *)y_mapped);
++    pr_debug("Final device A: %p, X: %p, Y: %p\n", (void *)a_dev_io,
++             (void *)x_dev_io, (void *)y_dev_io);
++
++    // Bypass LLC
++    if (bypass_llc && strtol(bypass_llc, NULL, 10) > 0) {
++      a_dev_io += 0x200000000;
++      x_dev_io += 0x200000000;
++      y_dev_io += 0x200000000;
++    }
++
++    snprintf(toprint, 128, "data_in_flush-gemv-%u-%u", m, n);
++    hero_add_timestamp(toprint, __func__, 0);
++
++    hero_flush_range(a_orig, m * n * sizeof(FLOAT));
++    hero_flush_range(x_orig, n * sizeof(FLOAT));
++    hero_flush_range(y_orig, m * sizeof(FLOAT));
++    hero_inval_range(y_orig, m * sizeof(FLOAT));
++
++  } else {
++    snprintf(toprint, 128, "data_in_copy-gemv-%u-%u", m, n);
++    hero_add_timestamp(toprint, __func__, 0);
++
++    // Allocation
++    a_dev_virt =
++        (FLOAT *)hero_dev_l3_malloc(NULL, m * n * sizeof(FLOAT), &a_dev_io);
++    x_dev_virt =
++        (FLOAT *)hero_dev_l3_malloc(NULL, n * sizeof(FLOAT), &x_dev_io);
++    y_dev_virt =
++        (FLOAT *)hero_dev_l3_malloc(NULL, m * sizeof(FLOAT), &y_dev_io);
++    // If we are on Milk-V make sure we have a bus address (Todo: Resolve this
++    // in libhero)
++    a_dev_io &= 0xffffffff;
++    x_dev_io &= 0xffffffff;
++    y_dev_io &= 0xffffffff;
++
++    // Bypass LLC
++    if (bypass_llc && strtol(bypass_llc, NULL, 10) > 0) {
++      a_dev_io += 0x200000000;
++      x_dev_io += 0x200000000;
++      y_dev_io += 0x200000000;
++    }
++
++    // Copy, Todo: replace by OpenBLAS copy ?
++    memcpy(a_dev_virt, a, m * n * sizeof(FLOAT));
++    memcpy(x_dev_virt, x, n * sizeof(FLOAT));
++    memcpy(y_dev_virt, y, m * sizeof(FLOAT));
++
++    snprintf(toprint, 128, "data_in_flush-gemv-%u-%u", m, n);
++    hero_add_timestamp(toprint, __func__, 0);
++
++    hero_flush_range(a_dev_virt, m * n * sizeof(FLOAT));
++    hero_flush_range(x_dev_virt, n * sizeof(FLOAT));
++    hero_flush_range(y_dev_virt, m * sizeof(FLOAT));
++    hero_inval_range(y_dev_virt, m * sizeof(FLOAT));
++  }
++
++  snprintf(toprint, 128, "enter_omp-gemv-%u-%u", m, n);
++  hero_add_timestamp(toprint, __func__, 0);
++
++#endif // __HERO_HOST
++
++#pragma omp target device(1)                                                         \
++    map(to : m, n, alpha, a_dev_io, lda, x_dev_io, inc_x, y_dev_io, inc_y)
++  {
++    (volatile uint32_t)m;
++    (volatile uint32_t)n;
++    (volatile FLOAT)alpha;
++    (volatile uint64_t)a_dev_io;
++    (volatile uint32_t)lda;
++    (volatile uint64_t)x_dev_io;
++    (volatile uint32_t)inc_x;
++    (volatile uint64_t)y_dev_io;
++    (volatile uint32_t)inc_y;
++#ifdef __HERO_DEV
++    // Invert m and n for transpose, todo check this
++    device_gemv_t(n, m, alpha, a_dev_io, lda, x_dev_io, inc_x, y_dev_io,
++                  inc_y);
++#endif
++  }
++
++#ifdef __HERO_HOST
++
++  if (use_iommu && strtol(use_iommu, NULL, 10) > 0) {
++
++  } else {
++    snprintf(toprint, 128, "data_out_copy-gemv-%u-%u", m, n);
++    hero_add_timestamp(toprint, __func__, 0);
++
++    memcpy(y, y_dev_virt, m * sizeof(FLOAT));
++    hero_dev_l3_free(NULL, (uintptr_t)a_dev_virt, a_dev_io);
++    hero_dev_l3_free(NULL, (uintptr_t)x_dev_virt, x_dev_io);
++    hero_dev_l3_free(NULL, (uintptr_t)y_dev_virt, y_dev_io);
++  }
++
++  snprintf(toprint, 128, "exit_omp-gemv-%u-%u", m, n);
++  hero_add_timestamp(toprint, __func__, 0);
++
++#endif // __HERO_HOST
++
++  return 0;
++}
++
++/////////////////////////
++// Device declarations //
++/////////////////////////
++
++#ifdef __HERO_DEV
++#pragma omp declare target
++
++// Outer-product GEMV: each compute core owns M_ROWS_PER_CORE rows of y.
++#define M_ROWS_PER_CORE (4)
++#define M_TILESIZE_MAX (M_ROWS_PER_CORE * 8)
++#define N_TILESIZE_MAX (128)
++
++////////////////////////////////////////////////////////////
++// Snitch Cluster
++////////////////////////////////////////////////////////////
++
++#if defined(__HERO_CARFIELD_SNITCH_CLUSTER)
++
++#ifdef DOUBLE
++// Work on a section of l1 memory. Double buffering is not handled here.
++// Logical layouts (row-major): A is m x n, x is n, y is m.
++// Outer-product form: each core owns M_ROWS_PER_CORE consecutive rows,
++// keeps them in registers, and for each j does y[0:3] += A[0:3,j] * x[j].
++// Computes y[i] = alpha * sum_j A[i][j] * x[j] + beta * y[i].
++// m must cover ncores * M_ROWS_PER_CORE (e.g. M_TILESIZE_MAX).
++int gemv_t_fp64_compute_loop(uint32_t m, uint32_t n, double alpha, double beta,
++                             __device double *A, __device double *x,
++                             __device double *y) {
++  const uint32_t unroll = M_ROWS_PER_CORE;
++  const uint32_t core_id = pulp_get_core_id();
++  const uint32_t row_off = core_id * unroll;
++
++  if (row_off >= m)
++    return 0;
++
++  // print_matrix(0, "A", (uint64_t)A, m, n, n, sizeof(double));
++  // print_vector(0, "x", (uint64_t)x, n, 1, sizeof(double));
++  // print_vector(0, "y", (uint64_t)y, m, 1, sizeof(double));
++
++  // A panel columns: for j in 0..n-1, stream A[row_off+0..3, j]
++  // (down the column first, then next column).
++  ssr_loop_2d(SSR_DM0, unroll, n, n * sizeof(double), sizeof(double));
++  // x[j] repeated unroll times to pair with the 4 A rows of column j.
++  ssr_loop_1d(SSR_DM1, n, sizeof(double));
++  ssr_repeat(SSR_DM1, unroll);
++
++  ssr_read(SSR_DM0, SSR_2D, A + row_off * n);
++  ssr_read(SSR_DM1, SSR_2D, x);
++
++  ssr_enable();
++
++  double c[unroll];
++  c[0] = 0.0;
++  c[1] = 0.0;
++  c[2] = 0.0;
++  c[3] = 0.0;
++
++  asm volatile("fence");
++  fpu_fence();
++
++  asm volatile(
++      "frep.o %[n_frep], %[unroll], 0, 0 \n"
++      "fmadd.d %[c0], ft0, ft1, %[c0] \n"
++      "fmadd.d %[c1], ft0, ft1, %[c1] \n"
++      "fmadd.d %[c2], ft0, ft1, %[c2] \n"
++      "fmadd.d %[c3], ft0, ft1, %[c3] \n"
++      : [c0] "+f"(c[0]), [c1] "+f"(c[1]), [c2] "+f"(c[2]), [c3] "+f"(c[3])
++      : [n_frep] "r"(n - 1), [unroll] "i"(unroll)
++      : "ft0", "ft1", "ft2");
++
++  ssr_disable();
++
++  asm volatile("fence");
++  fpu_fence();
++
++  if (beta != 0.0) {
++    y[row_off + 0] = alpha * c[0] + beta * y[row_off + 0];
++    y[row_off + 1] = alpha * c[1] + beta * y[row_off + 1];
++    y[row_off + 2] = alpha * c[2] + beta * y[row_off + 2];
++    y[row_off + 3] = alpha * c[3] + beta * y[row_off + 3];
++  } else {
++    y[row_off + 0] = alpha * c[0];
++    y[row_off + 1] = alpha * c[1];
++    y[row_off + 2] = alpha * c[2];
++    y[row_off + 3] = alpha * c[3];
++  }
++
++  return 0;
++}
++#else // DOUBLE
++// Work on a section of l1 memory. Double buffering is not handled here.
++// Logical layouts (row-major): A is m x n, x is n, y is m.
++// Outer-product form with FP32 SIMD (like gemm_fp32_compute_loop): each core
++// owns M_ROWS_PER_CORE rows and processes 2 N-elements per beat.
++// For each column-pair (j,j+1): c[i] += (A[i,j], A[i,j+1]) * (x[j], x[j+1]),
++// then horizontally reduce. n must be a multiple of 2.
++// Computes y[i] = alpha * sum_j A[i][j] * x[j] + beta * y[i].
++int gemv_t_fp32_compute_loop(uint32_t m, uint32_t n, float alpha, float beta,
++                             __device float *A, __device float *x,
++                             __device float *y) {
++  const uint32_t unroll = M_ROWS_PER_CORE;
++  const uint32_t core_id = pulp_get_core_id();
++  const uint32_t row_off = core_id * unroll;
++
++  if (row_off >= m)
++    return 0;
++
++  // A: for each column-pair, stream (A[r,j], A[r,j+1]) for r in 0..3
++  // (contiguous in the row, then next row, then next pair).
++  ssr_loop_2d(SSR_DM0, unroll, n / 2, n * sizeof(float), 2 * sizeof(float));
++  // x: (x[j], x[j+1]) repeated unroll times per pair.
++  ssr_loop_1d(SSR_DM1, n / 2, 2 * sizeof(float));
++  ssr_repeat(SSR_DM1, unroll);
++
++  ssr_read(SSR_DM0, SSR_2D, A + row_off * n);
++  ssr_read(SSR_DM1, SSR_2D, x);
++
++  ssr_enable();
++
++  // Kernel progresses by 2 N-values each step (same scheme as gemm_fp32)
++  const int32_t n_frep = (int32_t)(n / 2) - 1;
++  const register float zero = 0.0f;
++  v2f32 c[unroll], reduce_reg[unroll];
++
++  asm volatile("fence");
++  fpu_fence();
++
++  asm volatile(
++      // Initialize SIMD accumulators with zeros
++      "vfcpka.s.s %[reduce_reg0], %[zero], %[zero]\n"
++      "vfcpka.s.s %[reduce_reg1], %[zero], %[zero]\n"
++      "vfcpka.s.s %[reduce_reg2], %[zero], %[zero]\n"
++      "vfcpka.s.s %[reduce_reg3], %[zero], %[zero]\n"
++
++      // First column-pair: don't accumulate
++      "vfmul.s %[c0], ft1, ft0 \n"
++      "vfmul.s %[c1], ft1, ft0 \n"
++      "vfmul.s %[c2], ft1, ft0 \n"
++      "vfmul.s %[c3], ft1, ft0 \n"
++      "blt %[n_frep], x0, reduce_%= \n"
++      // frep over remaining column-pairs
++      "frep.o  %[n_frep], %[unroll], 0, 0 \n"
++      "vfmac.s %[c0], ft1, ft0 \n"
++      "vfmac.s %[c1], ft1, ft0 \n"
++      "vfmac.s %[c2], ft1, ft0 \n"
++      "vfmac.s %[c3], ft1, ft0 \n"
++      "reduce_%=: \n"
++      // Horizontally reduce each row's v2f32 into a scalar (lane 0)
++      "vfsum.s %[reduce_reg0], %[c0] \n"
++      "vfsum.s %[reduce_reg1], %[c1] \n"
++      "vfsum.s %[reduce_reg2], %[c2] \n"
++      "vfsum.s %[reduce_reg3], %[c3] \n"
++      : [c0] "+f"(c[0]), [c1] "+f"(c[1]), [c2] "+f"(c[2]), [c3] "+f"(c[3]),
++        [reduce_reg0] "+f"(reduce_reg[0]), [reduce_reg1] "+f"(reduce_reg[1]),
++        [reduce_reg2] "+f"(reduce_reg[2]), [reduce_reg3] "+f"(reduce_reg[3])
++      : [zero] "f"(zero), [n_frep] "r"(n_frep - 1), [unroll] "i"(unroll)
++      : "ft0", "ft1", "ft2");
++
++  ssr_disable();
++
++  asm volatile("fence");
++  fpu_fence();
++
++  // reduce_reg[i] lane 0 holds the dot product for row row_off+i
++  float dot0 = ((float *)&reduce_reg[0])[0];
++  float dot1 = ((float *)&reduce_reg[1])[0];
++  float dot2 = ((float *)&reduce_reg[2])[0];
++  float dot3 = ((float *)&reduce_reg[3])[0];
++
++  if (beta != 0.0f) {
++    y[row_off + 0] = alpha * dot0 + beta * y[row_off + 0];
++    y[row_off + 1] = alpha * dot1 + beta * y[row_off + 1];
++    y[row_off + 2] = alpha * dot2 + beta * y[row_off + 2];
++    y[row_off + 3] = alpha * dot3 + beta * y[row_off + 3];
++  } else {
++    y[row_off + 0] = alpha * dot0;
++    y[row_off + 1] = alpha * dot1;
++    y[row_off + 2] = alpha * dot2;
++    y[row_off + 3] = alpha * dot3;
++  }
++
++  return 0;
++}
++#endif // DOUBLE
++
++////////////////////////////////////////////////////////////
++// Spatz Cluster
++////////////////////////////////////////////////////////////
++
++#elif defined(__HERO_CARFIELD_SPATZ_CLUSTER)
++
++#ifdef DOUBLE
++// Work on a section of l1 memory. Double buffering is not handled here.
++// Logical layouts (row-major): A is m x n, x is n, y is m.
++// Computes y[i] = alpha * sum_j A[i][j] * x[j] + beta * y[i].
++int gemv_t_fp64_compute_loop(uint32_t m, uint32_t n, double alpha, double beta,
++                             __device double *A, __device double *x,
++                             __device double *y) {
++  const uint32_t core_idx = pulp_get_core_id();
++  const uint32_t core_count = pulp_get_core_count();
++
++  for (uint32_t i = core_idx; i < m; i += core_count) {
++    double dot = 0.0;
++
++    const double *a_ptr = &A[i * n];
++    const double *x_ptr = x;
++    unsigned int avl = n;
++    unsigned int vl;
++
++    while (avl > 0) {
++      asm volatile(
++          "vsetvli %[vl], %[avl], e64, m1, ta, ma\n"
++          "vle64.v v8, (%[a_ptr])\n"
++          "vle64.v v9, (%[x_ptr])\n"
++          "vfmul.vv v10, v8, v9\n"
++          "vmv.v.i v11, 0\n"
++          "vfredusum.vs v11, v10, v11\n"
++          "vfmv.f.s ft0, v11\n"
++          "fadd.d %[dot], ft0, %[dot]\n"
++          "slli t0, %[vl], 3\n"
++          "add %[a_ptr], %[a_ptr], t0\n"
++          "add %[x_ptr], %[x_ptr], t0\n"
++          : [vl] "=&r"(vl), [dot] "+f"(dot), [a_ptr] "+r"(a_ptr),
++            [x_ptr] "+r"(x_ptr)
++          : [avl] "r"(avl)
++          : "memory", "t0", "v8", "v9", "v10", "v11", "ft0");
++      avl -= vl;
++    }
++
++    asm volatile("fence");
++    fpu_fence();
++
++    if (beta != 0.0)
++      y[i] = alpha * dot + beta * y[i];
++    else
++      y[i] = alpha * dot;
++  }
++
++  return 0;
++}
++#else // DOUBLE
++int gemv_t_fp32_compute_loop(uint32_t m, uint32_t n, float alpha, float beta,
++                             __device float *A, __device float *x,
++                             __device float *y) {
++  (void)m;
++  (void)n;
++  (void)alpha;
++  (void)beta;
++  (void)A;
++  (void)x;
++  (void)y;
++  printf_core0("gemv_t_fp32_compute_loop: NOT IMPLEMENTED\n\r");
++  return 0;
++}
++#endif // DOUBLE
++
++////////////////////////////////////////////////////////////
++// Default
++////////////////////////////////////////////////////////////
++
++#else
++
++#ifdef DOUBLE
++int gemv_t_fp64_compute_loop(uint32_t m, uint32_t n, double alpha, double beta,
++                             __device double *A, __device double *x,
++                             __device double *y) {
++  (void)m;
++  (void)n;
++  (void)alpha;
++  (void)beta;
++  (void)A;
++  (void)x;
++  (void)y;
++  printf_core0("gemv_t_fp64_compute_loop: NOT IMPLEMENTED\n\r");
++  return 0;
++}
++#else // DOUBLE
++int gemv_t_fp32_compute_loop(uint32_t m, uint32_t n, float alpha, float beta,
++                             __device float *A, __device float *x,
++                             __device float *y) {
++  (void)m;
++  (void)n;
++  (void)alpha;
++  (void)beta;
++  (void)A;
++  (void)x;
++  (void)y;
++  printf_core0("gemv_t_fp32_compute_loop: NOT IMPLEMENTED\n\r");
++  return 0;
++}
++#endif // DOUBLE
++
++#endif // DEFAULT DEVICE
++
++#define DEBUG_NO_DOUBLE_BUF 0
++
++//////////////////////////
++// Device kernel        //
++//////////////////////////
++
++static int device_gemv_t(const uint32_t m, const uint32_t n, const FLOAT alpha,
++                         const uint64_t a_dev_io, const uint32_t lda,
++                         const uint64_t x_dev_io, const uint32_t inc_x,
++                         const uint64_t y_dev_io, const uint32_t inc_y) {
++  (void)lda;
++  (void)inc_x;
++  (void)inc_y;
++  // OpenBLAS gemv kernel semantics: y += alpha * A * x (driver applies beta)
++  const FLOAT beta = 1.0;
++
++  const int core_idx = pulp_get_core_id();
++  if (is_dma_core()) {
++    dma_time = 0;
++    issue_time = 0;
++    all_timer = pulp_get_timer();
++    all_time = 0;
++  }
++  if (core_idx == 0) {
++    compute_time = 0;
++  }
++
++  if (!m || !n || !a_dev_io || !x_dev_io || !y_dev_io) {
++    if (core_idx == 0)
++      printf("Wrong parameters\r\n");
++    goto omp_exit;
++  }
++
++  // Allocate two buffers for A, X, Y
++  HERO_ALLOCATE_INIT()
++  const size_t l1_A_tile_size = M_TILESIZE_MAX * N_TILESIZE_MAX * sizeof(FLOAT);
++  __device void *const l1_A_tile[2] = {
++      (__device void *const)({
++        __device void *_p;
++        _p = (__device void *)HERO_ALLOCATE_L1(l1_A_tile_size);
++        _p;
++      }),
++      (__device void *const)({
++        __device void *_p;
++        _p = (__device void *)HERO_ALLOCATE_L1(l1_A_tile_size);
++        _p;
++      }),
++  };
++  const size_t l1_X_tile_size = N_TILESIZE_MAX * sizeof(FLOAT);
++  __device void *const l1_X_tile[2] = {
++      (__device void *const)({
++        __device void *_p;
++        _p = (__device void *)HERO_ALLOCATE_L1(l1_X_tile_size);
++        _p;
++      }),
++      (__device void *const)({
++        __device void *_p;
++        _p = (__device void *)HERO_ALLOCATE_L1(l1_X_tile_size);
++        _p;
++      }),
++  };
++  const size_t l1_Y_tile_size = M_TILESIZE_MAX * sizeof(FLOAT);
++  __device void *const l1_Y_tile[2] = {
++      (__device void *const)({
++        __device void *_p;
++        _p = (__device void *)HERO_ALLOCATE_L1(l1_Y_tile_size);
++        _p;
++      }),
++      (__device void *const)({
++        __device void *_p;
++        _p = (__device void *)HERO_ALLOCATE_L1(l1_Y_tile_size);
++        _p;
++      }),
++  };
++
++  int itr_m = 0, itr_n = 0;
++  dma_txid_t dma_id_in_A[2] = {0, 0}, dma_id_in_X[2] = {0, 0},
++             dma_id_in_Y[2] = {0, 0}, dma_id_out_Y[2] = {0, 0};
++
++  asm volatile("fence");
++  pulp_barrier();
++  asm volatile("fence");
++
++  // Transfer the first tiles
++  if (is_dma_core()) {
++    issue_timer = pulp_get_timer();
++    uint32_t mm = 0, nn = 0;
++    dma_id_in_A[0] =
++        dma_tile_in((uint64_t)l1_A_tile[0], a_dev_io, m, n, mm, nn,
++                    M_TILESIZE_MAX, N_TILESIZE_MAX, sizeof(FLOAT));
++    dma_id_in_X[0] = dma_vec_in((uint64_t)l1_X_tile[0], x_dev_io, n, nn,
++                                N_TILESIZE_MAX, sizeof(FLOAT));
++    dma_id_in_Y[0] = dma_vec_in((uint64_t)l1_Y_tile[0], y_dev_io, m, mm,
++                                M_TILESIZE_MAX, sizeof(FLOAT));
++    issue_time += pulp_get_timer() - issue_timer;
++  }
++
++  // Iterate over output tiles along M, then reduction tiles along N
++  for (uint32_t mm = 0; mm < m; mm += M_TILESIZE_MAX) {
++    printf_core0("gemv_t_hero: mm=%d, m=%d\n\r", mm, m);
++    // Wait for Y written out two buffers ago before reusing that slot
++    if (is_dma_core() && itr_m != 0) {
++      dma_timer = pulp_get_timer();
++      dma_wait(dma_id_out_Y[(itr_m + 1) % 2]);
++      dma_time += pulp_get_timer() - dma_timer;
++    }
++
++    // Prefetch next Y tile
++    if (is_dma_core()) {
++      issue_timer = pulp_get_timer();
++      uint32_t next_mm = mm + M_TILESIZE_MAX;
++      if (next_mm < m) {
++        dma_id_in_Y[(itr_m + 1) % 2] =
++            dma_vec_in((uint64_t)l1_Y_tile[(itr_m + 1) % 2], y_dev_io, m,
++                       next_mm, M_TILESIZE_MAX, sizeof(FLOAT));
++      }
++      issue_time += pulp_get_timer() - issue_timer;
++    }
++
++    itr_n = 0;
++    for (uint32_t nn = 0; nn < n; nn += N_TILESIZE_MAX) {
++      // Wait for input tiles needed for this iteration
++      if (is_dma_core()) {
++        dma_timer = pulp_get_timer();
++        dma_wait(dma_id_in_A[itr_n % 2]);
++        dma_wait(dma_id_in_X[itr_n % 2]);
++        dma_wait(dma_id_in_Y[itr_m % 2]);
++        dma_time += pulp_get_timer() - dma_timer;
++      }
++
++      asm volatile("fence");
++      pulp_barrier();
++      asm volatile("fence");
++
++      // Prefetch A/X tiles for the next (mm, nn) iteration
++      if (is_dma_core()) {
++        issue_timer = pulp_get_timer();
++        uint32_t next_mm, next_nn;
++        int last_tile = 0;
++        if (nn + N_TILESIZE_MAX < n) {
++          next_nn = nn + N_TILESIZE_MAX;
++          next_mm = mm;
++        } else if (mm + M_TILESIZE_MAX < m) {
++          next_nn = 0;
++          next_mm = mm + M_TILESIZE_MAX;
++        } else {
++          last_tile = 1;
++        }
++        if (!last_tile) {
++          dma_id_in_A[(itr_n + 1) % 2] = dma_tile_in(
++              (uint64_t)l1_A_tile[(itr_n + 1) % 2], a_dev_io, m, n, next_mm,
++              next_nn, M_TILESIZE_MAX, N_TILESIZE_MAX, sizeof(FLOAT));
++          dma_id_in_X[(itr_n + 1) % 2] =
++              dma_vec_in((uint64_t)l1_X_tile[(itr_n + 1) % 2], x_dev_io, n,
++                         next_nn, N_TILESIZE_MAX, sizeof(FLOAT));
++        }
++        issue_time += pulp_get_timer() - issue_timer;
++
++        if (DEBUG_NO_DOUBLE_BUF) {
++          dma_timer = pulp_get_timer();
++          dma_wait_all();
++          dma_time += pulp_get_timer() - dma_timer;
++        }
++      }
++
++      if (DEBUG_NO_DOUBLE_BUF) {
++        asm volatile("fence");
++        pulp_barrier();
++        asm volatile("fence");
++      }
++
++      if (core_idx == 0) {
++        compute_timer = pulp_get_timer();
++      }
++
++      if (is_compute_core()) {
++        // On first N-tile, scale previous y with beta; later tiles accumulate
++        // (beta = 1.0)
++#ifdef DOUBLE
++        const double tile_beta = (itr_n == 0) ? (double)beta : 1.0;
++        gemv_t_fp64_compute_loop(M_TILESIZE_MAX, N_TILESIZE_MAX, (double)alpha,
++                                 tile_beta,
++                                 (__device double *)l1_A_tile[itr_n % 2],
++                                 (__device double *)l1_X_tile[itr_n % 2],
++                                 (__device double *)l1_Y_tile[itr_m % 2]);
++#else
++        const float tile_beta = (itr_n == 0) ? (float)beta : 1.0f;
++        gemv_t_fp32_compute_loop(M_TILESIZE_MAX, N_TILESIZE_MAX, (float)alpha,
++                                 tile_beta,
++                                 (__device float *)l1_A_tile[itr_n % 2],
++                                 (__device float *)l1_X_tile[itr_n % 2],
++                                 (__device float *)l1_Y_tile[itr_m % 2]);
++#endif
++      }
++
++      asm volatile("fence");
++      pulp_barrier();
++      asm volatile("fence");
++
++      if (core_idx == 0) {
++        compute_time += pulp_get_timer() - compute_timer;
++      }
++
++      itr_n++;
++    }
++
++    // Write out the completed Y tile
++    if (is_dma_core()) {
++      issue_timer = pulp_get_timer();
++      dma_id_out_Y[itr_m % 2] =
++          dma_vec_out(y_dev_io, (uint64_t)l1_Y_tile[itr_m % 2], m, mm,
++                      M_TILESIZE_MAX, sizeof(FLOAT));
++      issue_time += pulp_get_timer() - issue_timer;
++    }
++
++    itr_m++;
++  }
++
++  // Wait for the last Y tile to be written out
++  if (is_dma_core()) {
++    dma_timer = pulp_get_timer();
++    dma_wait(dma_id_out_Y[(itr_m + 1) % 2]);
++    dma_time += pulp_get_timer() - dma_timer;
++  }
++
++  asm volatile("fence");
++  pulp_barrier();
++  asm volatile("fence");
++
++  if (is_dma_core()) {
++    all_time = pulp_get_timer() - all_timer;
++    extern struct PerfCyclesDev perf_cycles_dev;
++    perf_cycles_dev.tot = all_time;
++    perf_cycles_dev.dma = dma_time;
++    perf_cycles_dev.issue = issue_time;
++    perf_cycles_dev.compute = compute_time;
++  }
++
++  asm volatile("fence");
++  pulp_barrier();
++
++end:
++  return 0;
++omp_exit:;
++
++  return 0;
++}
++
++#pragma omp end declare target
++#endif // __HERO_DEV
+-- 
+2.31.1
+

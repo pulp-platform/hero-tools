@@ -7,7 +7,7 @@
 	url = https://github.com/pavel-kirienko/o1heap
 [submodule "apps/omp/libs/OpenBLAS"]
 	path = apps/omp/libs/OpenBLAS
-	url = git@iis-git.ee.ethz.ch:hero/OpenBLAS.git
+	url = git@github.com:openmathlib/openblas.git
 [submodule "apps/omp/libs/numpy"]
 	path = apps/omp/libs/numpy
 	url = git@github.com:numpy/numpy.git

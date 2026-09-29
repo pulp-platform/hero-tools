@@ -1,0 +1,388 @@
+From f690b6d400ad8a46d2d34df9089d291342049151 Mon Sep 17 00:00:00 2001
+From: Cyril Koenig <cyril27koenig@gmail.com>
+Date: Wed, 22 Jul 2026 10:48:16 +0200
+Subject: [PATCH] feat: Replace Openblas with Hero version and link numpy to it
+
+---
+ package/openblas/Config.in                    |   6 +-
+ package/openblas/openblas.hash                |   6 +-
+ package/openblas/openblas.mk                  | 160 +++++++++++++++---
+ ...0001-Avoid-calling-GCC-on-the-device.patch |  26 +++
+ package/python-numpy/Config.in                |   1 +
+ package/python-numpy/python-numpy.mk          |  40 ++++-
+ 6 files changed, 203 insertions(+), 36 deletions(-)
+ create mode 100644 package/python-numpy/0001-Avoid-calling-GCC-on-the-device.patch
+
+diff --git a/package/openblas/Config.in b/package/openblas/Config.in
+index 26a76d29fb..7d4727003b 100644
+--- a/package/openblas/Config.in
++++ b/package/openblas/Config.in
+@@ -26,11 +26,7 @@ config BR2_PACKAGE_OPENBLAS_DEFAULT_TARGET
+ 	default "PPC970"          if BR2_powerpc_970
+ 	default "PPC440"          if BR2_powerpc_440
+ 	default "PPC440FP2"       if BR2_powerpc_440fp
+-	# P5600 is built with MSA support which is only available in Codescape toolchains
+-	default "P5600"           if BR2_mips_p5600 && BR2_TOOLCHAIN_EXTERNAL_CODESCAPE_MTI_MIPS
+-	default "SICORTEX"        if BR2_MIPS_CPU_MIPS64
+-	# I6400 is built with MSA support which is only available in Codescape toolchains
+-	default "I6400"           if BR2_mips_i6400 && BR2_TOOLCHAIN_EXTERNAL_CODESCAPE_IMG_MIPS
++	default "MIPS64_GENERIC"  if BR2_MIPS_CPU_MIPS64
+ 	# OpenBLAS assumes SPARC=Sparc v9
+ 	default "SPARC"           if BR2_sparc_v9
+ 	# Cortex-A15 always have a VFPv4
+diff --git a/package/openblas/openblas.hash b/package/openblas/openblas.hash
+index 8e416f98f6..6b123b5c58 100644
+--- a/package/openblas/openblas.hash
++++ b/package/openblas/openblas.hash
+@@ -1,5 +1,5 @@
+-# From https://github.com/xianyi/OpenBLAS/releases/tag/v0.3.24
+-md5  23599a30e4ce887590957d94896789c8  openblas-0.3.24.tar.gz
++# From https://github.com/OpenMathLib/OpenBLAS/releases/tag/v0.3.29
++md5  853a0c5c0747c5943e7ef4bbb793162d  openblas-0.3.29.tar.gz
+ # Locally calculated
+-sha256  ceadc5065da97bd92404cac7254da66cc6eb192679cf1002098688978d4d5132  openblas-0.3.24.tar.gz
++sha256  38240eee1b29e2bde47ebb5d61160207dc68668a54cac62c076bb5032013b1eb  openblas-0.3.29.tar.gz
+ sha256  190b5a9c8d9723fe958ad33916bd7346d96fab3c5ea90832bb02d854f620fcff  LICENSE
+diff --git a/package/openblas/openblas.mk b/package/openblas/openblas.mk
+index aacfc74b53..8f8e8d9884 100644
+--- a/package/openblas/openblas.mk
++++ b/package/openblas/openblas.mk
+@@ -4,12 +4,18 @@
+ #
+ ################################################################################
+ 
+-OPENBLAS_VERSION = 0.3.24
+-OPENBLAS_SITE = https://github.com/xianyi/OpenBLAS/releases/download/v$(OPENBLAS_VERSION)
++OPENBLAS_VERSION = custom
++OPENBLAS_SITE = $(HERO_ROOT)/apps/omp/libs/OpenBLAS
++OPENBLAS_SITE_METHOD = local
++OPENBLAS_OVERRIDE_SRCDIR = $(HERO_ROOT)/apps/omp/libs/OpenBLAS
+ OPENBLAS_LICENSE = BSD-3-Clause
+ OPENBLAS_LICENSE_FILES = LICENSE
+ OPENBLAS_INSTALL_STAGING = YES
+-OPENBLAS_CPE_ID_VENDOR = openblas_project
++OPENBLAS_CPE_ID_VALID = YES
++OPENBLAS_DEPENDENCIES = libhero
++
++LIBHERO_HERO_HOST = $(call qstrip,$(BR2_PACKAGE_LIBHERO_HERO_HOST))
++LIBHERO_HERO_DEVICE = $(call qstrip,$(BR2_PACKAGE_LIBHERO_HERO_DEVICE))
+ 
+ # Initialise OpenBLAS make options to $(TARGET_CONFIGURE_OPTS)
+ OPENBLAS_MAKE_OPTS = $(TARGET_CONFIGURE_OPTS)
+@@ -20,11 +26,6 @@ OPENBLAS_MAKE_OPTS += CROSS=1
+ # Set OpenBLAS target
+ OPENBLAS_MAKE_OPTS += TARGET=$(BR2_PACKAGE_OPENBLAS_TARGET)
+ 
+-# When Fortran is not available, only build the C version of BLAS
+-ifeq ($(BR2_TOOLCHAIN_HAS_FORTRAN),)
+-OPENBLAS_MAKE_OPTS += ONLY_CBLAS=1
+-endif
+-
+ # Enable/Disable multi-threading (not for static-only since it uses dlfcn.h)
+ ifeq ($(BR2_PACKAGE_OPENBLAS_USE_THREAD),y)
+ OPENBLAS_MAKE_OPTS += USE_THREAD=1
+@@ -34,17 +35,11 @@ endif
+ 
+ ifeq ($(BR2_PACKAGE_OPENBLAS_USE_LOCKING),y)
+ OPENBLAS_MAKE_OPTS += USE_LOCKING=1
+-else
+-# not passing USE_LOCKING=0 as this could be confusing: its effect is implicit
+-# in case of USE_THREAD=1.
+ endif
+ 
+ # We don't know if OpenMP is available or not, so disable
+ OPENBLAS_MAKE_OPTS += USE_OPENMP=0
+ 
+-# Static-only/Shared-only toggle
+-# Note: static library is always generated so that applications can link
+-# statically for size reduction, even if BR2_STATIC_LIBS is not set.
+ ifeq ($(BR2_STATIC_LIBS),y)
+ OPENBLAS_MAKE_OPTS += NO_SHARED=1
+ endif
+@@ -55,39 +50,142 @@ else
+ OPENBLAS_MAKE_OPTS += BINARY=32
+ endif
+ 
+-# binutils version <= 2.23.2 has a bug
+-# (https://sourceware.org/bugzilla/show_bug.cgi?id=14887) where
+-# whitespaces in ARM register specifications such as [ r1, #12 ] or [
+-# r2 ] cause the assembler to reject the code. Since there are
+-# numerous instances of such cases in the code, we use sed rather than
+-# a patch. We simply replace [ foobar ] by [foobar] to work around the
+-# problem.
++OPENBLAS_MAKE_OPTS += HOSTCC=gcc TARGET=RISCV64_GENERIC CC=$(HERO_INSTALL)/bin/clang FC= SMP= NO_LAPACK=1 SYMBOLSUFFIX=
++
++# CFlags for CVA6 + Snitch
++ifeq ($(LIBHERO_HERO_DEVICE),carfield_snitch_cluster)
++OPENBLAS_MAKE_OPTS += CFLAGS_HERO="-hero1-D__HERO_1 -hero1-D__HERO_DEV \
++-hero1-D__HERO_CARFIELD_SNITCH_CLUSTER -D__HERO_CARFIELD_SNITCH_CLUSTER \
++-D__HERO -D__HERO_HOST_CVA6 -hero1-I$(HERO_ROOT)/apps/omp \
++--hero1-sysroot=$(HERO_INSTALL)/rv32imafdvzfh-ilp32d/riscv32-unknown-elf \
++-hero1-march=rv32imafd_zfh1p0_xfrep0p1_xssr0p1_xdma0p1_xfalthalf0p1_xfquarter0p1_xfaltquarter0p1_xfvecsingle0p1_xfvechalf0p1_xfvecalthalf0p1_xfvecquarter0p1_xfvecaltquarter0p1_xfauxhalf0p1_xfauxalthalf0p1_xfauxquarter0p1_xfauxaltquarter0p1_xfauxvecsingle0p1_xfauxvechalf0p1_xfauxvecalthalf0p1_xfauxvecquarter0p1_xfauxvecaltquarter0p1_xfexpauxvechalf0p1_xfexpauxvecalthalf0p1_xfexpauxvecquarter0p1_xfexpauxvecaltquarter0p1 \
++-hero1-I$(HERO_ROOT)/sw/libhero/src/device \
++-hero1-I$(HERO_ROOT)/sw/libhero/include \
++--gcc-toolchain=$(HOST_DIR) \
++--sysroot=$(HOST_DIR)/riscv64-buildroot-linux-gnu/sysroot \
++-target riscv64-hero-linux-gnu -Wno-unused-command-line-argument -I$(HERO_ROOT)/sw/libhero/include \
++-I$(HERO_ROOT)/apps/omp/common"
++# LDFlags for CVA6 + Spatz
++OPENBLAS_MAKE_OPTS += LDFLAGS="--hero1-ld-path=$(HERO_INSTALL)/bin/ld.lld \
++-L$(HERO_ROOT)/sw/libhero/lib \
++-hero1-L$(HERO_INSTALL)/lib/clang/15.0.0/rv32imafdvzfh-ilp32d/lib/ \
++-hero1-lclang_rt.builtins-riscv32 \
++-hero1-T$(HERO_ROOT)/sw/libhero/src/device/carfield/snitch.ld\
++-hero1-L$(HERO_ROOT)/sw/libhero/libdev -hero1-lhero_carfield_snitch_cluster \
++-lhero_carfield_snitch_cluster \
++--ld-path=$(RISCV)/bin/riscv64-buildroot-linux-gnu-ld \
++-L$(HERO_ROOT)/sw/libomp/lib -nostartfiles -fopenmp=libomp -fopenmp-targets=riscv32-hero-hero1-elf -lm"
++endif
++# CFlags for CVA6 + Spatz
++ifeq ($(LIBHERO_HERO_DEVICE),carfield_spatz_cluster)
++OPENBLAS_MAKE_OPTS += CFLAGS_HERO="-hero1-D__HERO_1 -hero1-D__HERO_DEV \
++-hero1-D__HERO_CARFIELD_SPATZ_CLUSTER -D__HERO_CARFIELD_SPATZ_CLUSTER \
++-D__HERO -D__HERO_HOST_CVA6 -hero1-I$(HERO_ROOT)/apps/omp \
++--hero1-sysroot=$(HERO_INSTALL)/rv32imafdvzfh-ilp32d/riscv32-unknown-elf \
++-hero1-march=rv32imafdvzfh_xdma \
++-hero1-I$(HERO_ROOT)/sw/libhero/src/device \
++-hero1-I$(HERO_ROOT)/sw/libhero/include \
++--gcc-toolchain=$(HOST_DIR) \
++--sysroot=$(HOST_DIR)/riscv64-buildroot-linux-gnu/sysroot \
++-target riscv64-hero-linux-gnu -Wno-unused-command-line-argument -I$(HERO_ROOT)/sw/libhero/include \
++-I$(HERO_ROOT)/apps/omp/common"
++# LDFlags for CVA6 + Spatz
++OPENBLAS_MAKE_OPTS += LDFLAGS="--hero1-ld-path=$(HERO_INSTALL)/bin/ld.lld \
++-L$(HERO_ROOT)/sw/libhero/lib \
++-hero1-L$(HERO_INSTALL)/lib/clang/15.0.0/rv32imafdvzfh-ilp32d/lib/ \
++-hero1-lclang_rt.builtins-riscv32 \
++-hero1-T$(HERO_ROOT)/sw/libhero/src/device/carfield/spatz.ld\
++-hero1-L$(HERO_ROOT)/sw/libhero/libdev -hero1-lhero_carfield_spatz_cluster \
++-lhero_carfield_spatz_cluster \
++--ld-path=$(RISCV)/bin/riscv64-buildroot-linux-gnu-ld \
++-L$(HERO_ROOT)/sw/libomp/lib -nostartfiles -fopenmp=libomp -fopenmp-targets=riscv32-hero-hero1-elf -lm"
++endif
++
++OPENBLAS_MAKE_OPTS += CFLAGS_HERO_OMP="-fopenmp=libomp -fopenmp-targets=riscv32-hero-hero1-elf"
++
++OPENBLAS_MAKE_OPTS += COB_HERO_TARGETS="host-riscv64-hero-linux-gnu,openmp-riscv32-hero-hero1-elf"
++
++# OVERRIDE_SRCDIR skips extract/patch; apply Hero patches in the source tree before rsync.
++OPENBLAS_HERO_PATCHES_DIR = $(HERO_ROOT)/apps/omp/libs/patches/openblas
++OPENBLAS_HERO_PATCH_STAMP = .stamp_hero_patches
++
++define OPENBLAS_APPLY_HERO_PATCHES
++	patch_dir="$(OPENBLAS_HERO_PATCHES_DIR)"; \
++	stamp="$(SRCDIR)/$(OPENBLAS_HERO_PATCH_STAMP)"; \
++	if [ ! -d "$$patch_dir" ] || ! ls "$$patch_dir"/*.patch >/dev/null 2>&1; then \
++		exit 0; \
++	fi; \
++	patch_hash=$$(ls "$$patch_dir"/*.patch | sort | xargs sha256sum | sha256sum | awk '{print $$1}'); \
++	if [ -f "$$stamp" ] && [ "$$(cat $$stamp)" = "$$patch_hash" ]; then \
++		:; \
++	elif [ -f "$(SRCDIR)/Makefile.hero" ] && [ ! -f "$$stamp" ]; then \
++		echo "$$patch_hash" > "$$stamp"; \
++	else \
++		$(APPLY_PATCHES) $(SRCDIR) $$patch_dir \*.patch; \
++		echo "$$patch_hash" > "$$stamp"; \
++	fi
++endef
++
++OPENBLAS_PRE_RSYNC_HOOKS += OPENBLAS_APPLY_HERO_PATCHES
++
+ define OPENBLAS_FIXUP_ARM_ASSEMBLY
+ 	$(SED) 's%\[\s*%\[%;s%\s*\]%\]%' $(@D)/kernel/arm/*.S
+ endef
+ 
+-OPENBLAS_POST_PATCH_HOOKS += OPENBLAS_FIXUP_ARM_ASSEMBLY
++OPENBLAS_POST_RSYNC_HOOKS += OPENBLAS_FIXUP_ARM_ASSEMBLY
++
++define OPENBLAS_CLEAN_HERO_LL
++	find $(@D) \( -name '*.hero-in.ll' -o -name '*.hero-out.ll' \) -delete
++endef
++
++OPENBLAS_PRE_BUILD_HOOKS += OPENBLAS_CLEAN_HERO_LL
+ 
+ define OPENBLAS_BUILD_CMDS
+ 	$(TARGET_MAKE_ENV) $(MAKE) $(OPENBLAS_MAKE_OPTS) \
+-		-C $(@D)
++		-C $(@D) all
++endef
++
++ifneq ($(LIBHERO_HERO_DEVICE),)
++define OPENBLAS_DUMP_DEVICE
++	for lib in $(@D)/libopenblas*.so; do \
++		[ -f "$$lib" ] || continue; \
++		base="$${lib%.so}"; \
++		echo "OBJDUMP (device) <= $$lib"; \
++		device_addr=$$($(HERO_INSTALL)/bin/llvm-readelf "$$lib" -Ws \
++			| grep '.omp_offloading.device_image\b' | awk '{print $$2}') && \
++		device_size=$$($(HERO_INSTALL)/bin/llvm-readelf "$$lib" -Ws \
++			| grep '.omp_offloading.device_image\b' | awk '{print $$3}') && \
++		rodata_addr=$$($(HERO_INSTALL)/bin/llvm-readelf "$$lib" -WS \
++			| grep '.rodata\b' | awk '{print $$4}') && \
++		rodata_off=$$($(HERO_INSTALL)/bin/llvm-readelf "$$lib" -WS \
++			| grep '.rodata\b' | awk '{print $$5}') && \
++		device_addr=$$((16#$$device_addr - 16#$$rodata_addr + 16#$$rodata_off)) && \
++		dd if="$$lib" skip=$$device_addr bs=1 of="$$base.device.bin" \
++			count=$$device_size && \
++		$(HERO_INSTALL)/bin/llvm-objdump -S "$$base.device.bin" > "$$base.dev.dis"; \
++	done
+ endef
++OPENBLAS_POST_BUILD_HOOKS += OPENBLAS_DUMP_DEVICE
++endif
+ 
+ define OPENBLAS_INSTALL_STAGING_CMDS
+ 	$(TARGET_MAKE_ENV) $(MAKE) $(OPENBLAS_MAKE_OPTS) \
+ 		-C $(@D) install PREFIX=$(STAGING_DIR)/usr
++	$(SED) 's|^libdir=.*|libdir=/usr/lib|' $(STAGING_DIR)/usr/lib/pkgconfig/openblas.pc
++	$(SED) 's|^includedir=.*|includedir=/usr/include|' $(STAGING_DIR)/usr/lib/pkgconfig/openblas.pc
+ endef
+ 
+ define OPENBLAS_INSTALL_TARGET_CMDS
+ 	$(TARGET_MAKE_ENV) $(MAKE) $(OPENBLAS_MAKE_OPTS) \
+ 		-C $(@D) install PREFIX=$(TARGET_DIR)/usr
++	# Rename the library with the device name
++	cd $(TARGET_DIR)/usr/lib && libname=`find . -name "libopenblas_riscv64_generic-*.dev.so" -printf "%f\n"`; \
++		mv $$libname $${libname/dev.so/$(LIBHERO_HERO_DEVICE).so}; ln -s $${libname/dev.so/$(LIBHERO_HERO_DEVICE).so} $$libname;
++	$(SED) 's|^libdir=.*|libdir=/usr/lib|' $(TARGET_DIR)/usr/lib/pkgconfig/openblas.pc
++	$(SED) 's|^includedir=.*|includedir=/usr/include|' $(TARGET_DIR)/usr/lib/pkgconfig/openblas.pc
+ endef
+ 
+ ifeq ($(BR2_PACKAGE_OPENBLAS_INSTALL_TESTS),y)
+-# Tests are always built, but are not installed, so we need to install
+-# them manually. The set of available tests may fluctuate depending on
+-# the architecture and other options, so only install whatever gets
+-# built.
+ define OPENBLAS_INSTALL_TESTS
+ 	mkdir -p $(TARGET_DIR)/usr/libexec/openblas/tests
+ 	find $(@D)/ctest \
+@@ -102,4 +200,12 @@ endef
+ OPENBLAS_POST_INSTALL_TARGET_HOOKS += OPENBLAS_INSTALL_TESTS
+ endif
+ 
++ifndef HERO_INSTALL
++$(error HERO_INSTALL is not set, please source scripts/setenv.sh from the root)
++endif
++
++ifndef HERO_ROOT
++$(error HERO_ROOT is not set, please execute me from the root of the repository)
++endif
++
+ $(eval $(generic-package))
+diff --git a/package/python-numpy/0001-Avoid-calling-GCC-on-the-device.patch b/package/python-numpy/0001-Avoid-calling-GCC-on-the-device.patch
+new file mode 100644
+index 0000000000..34fcf7c4a3
+--- /dev/null
++++ b/package/python-numpy/0001-Avoid-calling-GCC-on-the-device.patch
+@@ -0,0 +1,26 @@
++From b6b82835062e60fd5f11dfecec5fdf0755e57466 Mon Sep 17 00:00:00 2001
++From: Cyril Koenig <cyril27koenig@gmail.com>
++Date: Mon, 20 Jan 2025 23:21:15 +0100
++Subject: [PATCH] Avoid calling GCC on the device
++
++---
++ numpy/distutils/system_info.py | 3 ++-
++ 1 file changed, 2 insertions(+), 1 deletion(-)
++
++diff --git a/numpy/distutils/system_info.py b/numpy/distutils/system_info.py
++index fc7018af34..9e68427651 100644
++--- a/numpy/distutils/system_info.py
+++++ b/numpy/distutils/system_info.py
++@@ -2071,7 +2071,8 @@ class openblas_info(blas_info):
++         # Add extra info for OpenBLAS
++         extra_info = self.calc_extra_info()
++         dict_append(info, **extra_info)
++-
+++        # Todo: do this only on the device ?
+++        skip_symbol_check = True
++         if not (skip_symbol_check or self.check_symbols(info)):
++             return None
++
++--
++2.43.5
++
+diff --git a/package/python-numpy/Config.in b/package/python-numpy/Config.in
+index c27baec3b3..e10618f058 100644
+--- a/package/python-numpy/Config.in
++++ b/package/python-numpy/Config.in
+@@ -10,6 +10,7 @@ config BR2_PACKAGE_PYTHON_NUMPY_ARCH_SUPPORTS
+ 	default y if BR2_mipsel
+ 	default y if BR2_powerpc
+ 	default y if BR2_powerpc64
++	default y if BR2_riscv
+ 	default y if BR2_sh
+ 	default y if BR2_x86_64
+ 
+diff --git a/package/python-numpy/python-numpy.mk b/package/python-numpy/python-numpy.mk
+index b52e0da17d..5c1a7cb175 100644
+--- a/package/python-numpy/python-numpy.mk
++++ b/package/python-numpy/python-numpy.mk
+@@ -14,14 +14,19 @@ PYTHON_NUMPY_LICENSE_FILES = \
+ 	numpy/core/include/numpy/libdivide/LICENSE.txt \
+ 	numpy/linalg/lapack_lite/LICENSE.txt \
+ 	tools/npy_tempita/license.txt
++PYTHON_NUMPY_CPE_ID_VENDOR = numpy
++PYTHON_NUMPY_CPE_ID_PRODUCT = numpy
+ 
+-PYTHON_NUMPY_DEPENDENCIES = host-python-cython python3
++PYTHON_NUMPY_DEPENDENCIES = host-python-cython python3 host-pkgconf
+ HOST_PYTHON_NUMPY_DEPENDENCIES = host-python-cython
+ 
+ PYTHON_NUMPY_CONF_ENV += \
+ 	_PYTHON_SYSCONFIGDATA_NAME=$(PKG_PYTHON_SYSCONFIGDATA_NAME) \
+ 	PYTHONPATH=$(PYTHON3_PATH)
+ 
++# PYTHON_NUMPY_CONF_ENV += PKG_CONFIG_PATH=$(TARGET_DIR)/lib/pkgconfig
++# pkg_config_libdir=$(TARGET_DIR)/usr/lib/pkgconfig
++
+ ifeq ($(BR2_PACKAGE_LAPACK),y)
+ PYTHON_NUMPY_DEPENDENCIES += lapack
+ PYTHON_NUMPY_CONF_OPTS += -Dlapack=lapack
+@@ -36,6 +41,12 @@ else
+ PYTHON_NUMPY_CONF_OPTS += -Dblas=""
+ endif
+ 
++# Rather than add a host-blas or host-lapack dependencies, just use unoptimized,
++# in-tree code.
++HOST_PYTHON_NUMPY_CONF_OPTS = -Dblas="" -Dlapack=""
++
++# PYTHON_NUMPY_CONF_ENV += PKG_CONFIG_PATH="$(STAGING_DIR)/usr/lib/pkgconfig" # TODO Check if needed or if fixup below is enough
++
+ # Fixup the npymath.ini prefix path with actual target staging area where
+ # numpy core was built. Without this, target builds using numpy distutils
+ # extensions like python-scipy, python-numba cannot find -lnpymath since
+@@ -52,5 +63,32 @@ PYTHON_NUMPY_POST_INSTALL_STAGING_HOOKS += PYTHON_NUMPY_FIXUP_NPY_PKG_CONFIG_FIL
+ # in the staging area.
+ PYTHON_NUMPY_INSTALL_STAGING = YES
+ 
++
++# Meson detects the wrong pkg config path. Instead of the one specified inside the openblas.pc,
++# it also prepends the whole sysroot(staging dir) path
++# Patch the .so file to use the system level libopenblas.so
++define PYTHON_NUMPY_FIXUP_OPENBLAS_DEP
++	$(HOST_DIR)/bin/patchelf --replace-needed $(STAGING_DIR)/usr/lib/libopenblas.so libopenblas.so $(BUILD_DIR)/python-numpy-$(PYTHON_NUMPY_VERSION)/build/numpy/core/_multiarray_umath.*.so
++endef
++PYTHON_NUMPY_PRE_INSTALL_STAGING_HOOKS += PYTHON_NUMPY_FIXUP_OPENBLAS_DEP
++
++# Generate the basic dist info so that pip and other tools can find the package on the target
++DISTINFO_DIR=$(TARGET_DIR)/usr/lib/python3.13/site-packages/numpy-$(PYTHON_NUMPY_VERSION).dist-info
++define PYTHON_NUMPY_GENERATE_DISTINFO
++	mkdir -p $(DISTINFO_DIR) && \
++	echo "Metadata-Version: 2.1" > $(DISTINFO_DIR)/METADATA && \
++	echo "Name: numpy" >> $(DISTINFO_DIR)/METADATA && \
++	echo "Version: $(PYTHON_NUMPY_VERSION)" >> $(DISTINFO_DIR)/METADATA && \
++	echo "Summary: NumPy is the fundamental package for array computing with Python." >> $(DISTINFO_DIR)/METADATA && \
++	echo "Home-page: https://www.numpy.org" >> $(DISTINFO_DIR)/METADATA && \
++	echo "Author: NumPy Developers" >> $(DISTINFO_DIR)/METADATA && \
++	echo "License: BSD" >> $(DISTINFO_DIR)/METADATA && \
++	echo "meson" > $(DISTINFO_DIR)/INSTALLER && \
++	echo "numpy" > $(DISTINFO_DIR)/top_level.txt && \
++	touch $(DISTINFO_DIR)/RECORD
++endef
++PYTHON_NUMPY_POST_INSTALL_TARGET_HOOKS += PYTHON_NUMPY_GENERATE_DISTINFO
++
++
+ $(eval $(meson-package))
+ $(eval $(host-meson-package))
+-- 
+2.31.1
+
