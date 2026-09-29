@@ -1,6 +1,6 @@
 [submodule "toolchain/llvm-project"]
 	path = toolchain/llvm-project
-	url = git@iis-git.ee.ethz.ch:chency/theses/pytorch-hero/llvm-project.git
+	url = git@github.com:pulp-platform/llvm-project.git
 	ignore = dirty
 [submodule "sw/libhero/vendor/o1heap"]
 	path = sw/libhero/vendor/o1heap
@@ -8,15 +8,18 @@
 [submodule "apps/omp/libs/OpenBLAS"]
 	path = apps/omp/libs/OpenBLAS
 	url = git@github.com:openmathlib/openblas.git
+	ignore = dirty
 [submodule "apps/omp/libs/numpy"]
 	path = apps/omp/libs/numpy
 	url = git@github.com:numpy/numpy.git
 [submodule "apps/omp/libs/pytorch"]
 	path = apps/omp/libs/pytorch
 	url = git@iis-git.ee.ethz.ch:hero/pytorch.git
+	ignore = dirty
 [submodule "buildroot/pulp-linux"]
 	path = buildroot/pulp-linux
 	url = git@github.com:pulp-platform/pulp-linux.git
 [submodule "apps/omp/libs/tensorflow"]
 	path = apps/omp/libs/tensorflow
 	url = git@iis-git.ee.ethz.ch:hero/tensorflow.git
+	ignore = dirty
